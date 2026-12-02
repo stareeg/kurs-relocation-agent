@@ -11,8 +11,8 @@ max_subagent_calls`): третий вызов получает ошибку ка
 вызовы инструментов субагента уходят в поток запуска событиями `tool_called` с тегом
 `subagent` (наблюдатель A-3) и сливают найденные вакансии в состояние шага.
 
-Инструмент базы знаний (`search_country_facts`, K-1) добавится исследователю вместе
-с модулем K-1; до тех пор его факты — условия найма вакансий страны с цитатами.
+Факты исследователя страны — законы из базы знаний (`search_country_facts`, K-1) и условия
+найма вакансий страны; и то и другое — только с цитатами из инструментов.
 """
 
 from __future__ import annotations
@@ -99,10 +99,11 @@ class VacancyAssessmentResult(BaseModel):
 
 
 _ROLE_TOOLS: dict[str, tuple[str, ...]] = {
-    COUNTRY_RESEARCHER: ("search_vacancies", "read_work_terms"),
+    COUNTRY_RESEARCHER: ("search_country_facts", "search_vacancies", "read_work_terms"),
     VACANCY_ASSESSOR: ("search_vacancies", "read_work_terms", "score_vacancy"),
 }
-"""Инструменты субагентов: узкие наборы из каталога `tools.py` (K-1 добавит свой)."""
+"""Инструменты субагентов: узкие наборы из каталога `tools.py`. Исследователю страны —
+база знаний (K-1) и условия найма по вакансиям страны."""
 
 _ROLE_RESPONSE: dict[str, type[BaseModel]] = {
     COUNTRY_RESEARCHER: CountryResearchResult,

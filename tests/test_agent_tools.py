@@ -369,6 +369,7 @@ def test_every_tool_has_schema_and_demo_card() -> None:
     assert {tool.name for tool in TOOLS} == {
         "read_profile",
         "search_vacancies",
+        "search_country_facts",
         "read_work_terms",
         "score_vacancy",
         "write_cover_letter",

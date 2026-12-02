@@ -29,6 +29,11 @@ class LlmSettings(BaseModel):
     model_tier_basic: str = ""
     model_tier_reserve: str = ""
 
+    # База знаний по странам (K-1): модель эмбеддингов и реранкера у OpenRouter. Не тиры:
+    # у этих операций нет промпта и структурного выхода (см. core/platform/llm/embeddings.py).
+    model_embedding: str = "baai/bge-m3"
+    model_reranker: str = "cohere/rerank-5-fast"
+
     # Раздел «Мультиплеер» — три роли, а не одна модель (Э19.8).
     # `model_multiplayer` — «режиссёр»: мир слота, газета, всё, что про рынок и IT-подоплёку.
     # `model_multiplayer_actor` — «актёр»: прямая речь персонажей (реплики, реакции).

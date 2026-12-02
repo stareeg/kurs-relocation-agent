@@ -136,6 +136,15 @@ def end_usage_capture(token: Token[list[UsageFact] | None]) -> None:
         logger.debug("usage_capture: reset пропущен (другой Context, стрим уже завершён): %s", exc)
 
 
+def chain_usage_capture(facts: list[UsageFact]) -> None:
+    """После `end_usage_capture`: если снаружи был свой захват (раздел «База знаний» гоняет
+    несколько `run` под одним вопросом), дописать в него факты — иначе расход для внешнего
+    запроса обнуляется и не попадает в ответ."""
+    outer = _usage_capture.get()
+    if outer is not None and facts:
+        outer.extend(facts)
+
+
 def emit_usage(
     agent: str,
     model: str,

@@ -14,6 +14,7 @@ node_modules/
 # благодаря multi-stage COPY --from=ext-build и явным путям во втором этапе.
 plans/
 resume/
+qa_bench/
 docs/
 tests/
 *.md

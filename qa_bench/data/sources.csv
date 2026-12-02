@@ -1,0 +1,28 @@
+file,country,doc_title,doc_type,topic,lang,url,pages,fetched_at
+raw/ae/corporate_tax_law.pdf,ae,Federal Decree-Law No. 47 of 2022 on the Imposition of Corporate Tax (consolidated),law,tax,en,https://mof.gov.ae/wp-content/uploads/2026/01/Federal-Decree-Law-No.-47-of-2022-and-its-amendments-en-v13.1.26.pdf,59,2026-12-02
+raw/ae/tax_procedures_exec_reg.pdf,ae,Cabinet Decision No. 74 of 2023 on the Executive Regulation of Federal Decree-Law No. 28 of 2022 on Tax Procedures,law,tax,en,https://tax.gov.ae//Datafolder/Files/Legislation/Cabinet Decision No. 74 of 2023 on Executive Regulation of Federal Decree-Law No. 28 of 2022 on Tax Procedures - For Publishing.pdf,26,2026-12-02
+raw/ae/tax_procedures_law.pdf,ae,Federal Decree-Law No. 28 of 2022 on Tax Procedures,law,tax,en,https://tax.gov.ae//Datafolder/Files/Legislation/2025/Federal-Decree-Law-No-28-of-2022-For-publishing-17-06-2025.pdf,31,2026-12-02
+raw/ae/uae_portal_residence_labour_tax_pages.pdf,ae,"UAE Government portal: golden visa, job-loss insurance, corporate tax (3 pages merged)",guide,residence,en,https://u.ae/en/information-and-services/visa-and-emirates-id/residence-visas/golden-visa,14,2026-12-02
+raw/ae/vat_exec_reg.pdf,ae,Cabinet Decision No. 52 of 2017 on the Executive Regulation of Federal Decree-Law No. 8 of 2017 (VAT),law,tax,en,https://tax.gov.ae//Datafolder/Files/Legislation/Executive-Regulation-of-Federal-Decree-Law-No-08-of-2017-Publish-18-09-2025.pdf,65,2026-12-02
+raw/ae/vat_law.pdf,ae,Federal Decree-Law No. 8 of 2017 on Value Added Tax (consolidated),law,tax,en,https://tax.gov.ae//Datafolder/Files/Legislation/2026/Law-No-8-of-2017-and-its-amendments--09-2026.pdf,66,2026-12-02
+raw/am/foreigners_law.pdf,am,Закон РА «Об иностранных лицах»,law,residence,ru,https://arlis.am/ru/acts/191610/latest,26,2026-12-02
+raw/am/labour_code.pdf,am,Трудовой кодекс РА,law,labour,ru,https://arlis.am/ru/acts/205582/latest,103,2026-12-02
+raw/am/tax_code.pdf,am,Закон РА «Налоговый кодекс»,law,tax,ru,https://arlis.am/ru/acts/205595/latest,356,2026-12-02
+raw/ge/labour_code.pdf,ge,ORGANIC LAW OF GEORGIA – LABOUR CODE OF GEORGIA,law,labour,en,https://matsne.gov.ge/en/document/view/1155567,22,2026-12-02
+raw/ge/residence_permit_rules.pdf,ge,On Approval of the Procedures for Reviewing and Deciding the Granting of Georgian Residence Permits,law,residence,en,https://matsne.gov.ge/en/document/view/2483468,10,2026-12-02
+raw/ge/tax_code.pdf,ge,TAX CODE OF GEORGIA,law,tax,en,https://matsne.gov.ge/en/document/view/1043717,177,2026-12-02
+raw/guide/relocatz.pdf,guide,"Relocatz — ВНЖ, ПМЖ и гражданство в 11 странах (landing page)",guide,residence,ru,https://relocatz.com/,11,2026-12-02
+raw/kz/banks_law.pdf,kz,О банках и банковской деятельности в Республике Казахстан,law,money,ru,https://adilet.zan.kz/rus/docs/Z2600000258,185,2026-12-02
+raw/kz/currency_regulation_law.pdf,kz,О валютном регулировании и валютном контроле,law,money,ru,https://adilet.zan.kz/rus/docs/Z1800000167,26,2026-12-02
+raw/kz/entrepreneurial_code.pdf,kz,Предпринимательский кодекс Республики Казахстан,law,tax,ru,https://adilet.zan.kz/rus/docs/K1500000375,230,2026-12-02
+raw/kz/foreigners_status_law.pdf,kz,О правовом положении иностранцев в Республике Казахстан,law,residence,ru,https://adilet.zan.kz/rus/docs/U950002337_,10,2026-12-02
+raw/kz/labour_code.pdf,kz,Трудовой кодекс Республики Казахстан,law,labour,ru,https://adilet.zan.kz/rus/docs/K1500000414,134,2026-12-02
+raw/kz/migration_law.pdf,kz,О миграции населения,law,residence,ru,https://adilet.zan.kz/rus/docs/Z1100000477,54,2026-12-02
+raw/kz/osms_law.pdf,kz,Об обязательном социальном медицинском страховании,law,labour,ru,https://adilet.zan.kz/rus/docs/Z1500000405,29,2026-12-02
+raw/kz/permits_law.pdf,kz,О разрешениях и уведомлениях,law,labour,ru,https://adilet.zan.kz/rus/docs/Z1400000202,125,2026-12-02
+raw/kz/social_code.pdf,kz,Социальный кодекс Республики Казахстан,law,labour,ru,https://adilet.zan.kz/rus/docs/K2300000224,214,2026-12-02
+raw/kz/tax_code_2017.pdf,kz,Налоговый кодекс Республики Казахстан (2017),law,tax,ru,https://adilet.zan.kz/rus/docs/K1700000120,837,2026-12-02
+raw/kz/tax_code_2025.pdf,kz,Налоговый кодекс Республики Казахстан (2025),law,tax,ru,https://adilet.zan.kz/rus/docs/K2500000214,644,2026-12-02
+raw/uz/foreigners_status_law.pdf,uz,О правовом положении иностранных граждан и лиц без гражданства в Республике Узбекистан,law,residence,ru,https://lex.uz/ru/docs/5443901,14,2026-12-02
+raw/uz/labour_code.pdf,uz,Трудовой кодекс Республики Узбекистан,law,labour,ru,https://lex.uz/ru/docs/6257291,201,2026-12-02
+raw/uz/tax_code.pdf,uz,Налоговый кодекс Республики Узбекистан,law,tax,ru,https://lex.uz/ru/docs/4674893,395,2026-12-02

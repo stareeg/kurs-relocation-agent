@@ -25,6 +25,7 @@ function lazyPage<M>(loader: () => Promise<M>, pick: (mod: M) => ComponentType) 
 }
 
 const ChatPage = lazyPage(ROUTE_LOADERS["/chat"], (m) => m.ChatPage)
+const QaPage = lazyPage(ROUTE_LOADERS["/qa"], (m) => m.QaPage)
 const JobsPage = lazyPage(ROUTE_LOADERS["/jobs"], (m) => m.JobsPage)
 const ResumePage = lazyPage(ROUTE_LOADERS["/resume"], (m) => m.ResumePage)
 const CareerPage = lazyPage(ROUTE_LOADERS["/career"], (m) => m.CareerPage)
@@ -75,6 +76,7 @@ export function App() {
               <Route element={<AppShell />}>
                 <Route index element={<HomeRedirect />} />
                 <Route path="/chat" element={<ChatPage />} />
+                <Route path="/qa" element={<QaPage />} />
                 <Route path="/jobs" element={<JobsPage />} />
                 <Route path="/jobs/:vacancyId" element={<JobsPage />} />
                 <Route

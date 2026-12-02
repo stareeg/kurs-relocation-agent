@@ -76,6 +76,19 @@ def set_runtime_openrouter_key(key: str | None) -> None:
     settings.openrouter_api_key = normalized or _env_openrouter_key
 
 
+def env_openrouter_key() -> str:
+    """Исходный ключ из .env — тот, что пара к `OPENROUTER_BASE_URL` (релей на стенде).
+
+    Его берут операции без тира и без аккаунта (эмбеддинги, реранк базы знаний): ключ из БД
+    к чужому адресу не подойдёт, а адрес процесса всегда настроен под ключ из .env.
+    """
+    if _env_openrouter_key is not None:
+        return _env_openrouter_key
+    from core.platform.config.settings import get_settings
+
+    return get_settings().openrouter_api_key
+
+
 def runtime_openrouter_key() -> str:
     """Ключ OpenRouter из БД, либо '' если не задан (фолбэк на .env). Легаси/фоновый путь —
     предпочитай `current_account_openrouter_key()` там, где есть per-request контекст."""
@@ -249,6 +262,7 @@ __all__ = [
     "current_account_use_personal_key",
     "reset_current_account_id",
     "reset_runtime_for_tests",
+    "env_openrouter_key",
     "runtime_openrouter_key",
     "set_current_account_id",
     "set_runtime_openrouter_key",

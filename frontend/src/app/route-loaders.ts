@@ -2,6 +2,7 @@
 // AppShell.tsx прогревает чанк по hover/focus на пункте меню (JS-43) — до клика код уже скачан.
 export const ROUTE_LOADERS = {
   "/chat": () => import("@/features/chat/ChatPage"),
+  "/qa": () => import("@/features/qa/QaPage"),
   "/jobs": () => import("@/features/jobs/JobsPage"),
   "/market": () => import("@/features/market/MarketPage"),
   "/companies": () => import("@/features/companies/CompaniesPage"),

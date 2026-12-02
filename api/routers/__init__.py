@@ -11,6 +11,7 @@ from typing import Any
 
 from fastapi import Depends, FastAPI
 
+from api.routers import qa
 from api.routers.agent import chats as agent_chats
 from api.routers.agent import runs as agent_runs
 from api.routers.assistant import attachments, chat, conversations, notes
@@ -82,6 +83,7 @@ __all__ = [
     "offers",
     "parser_config",
     "prep",
+    "qa",
     "resume",
     "resume_stats",
     "score",
@@ -129,6 +131,7 @@ def mount_routers(app: FastAPI, *, require_account: Any) -> None:
     app.include_router(notes.router, dependencies=auth_deps)
     app.include_router(prep.router, dependencies=auth_deps)
     app.include_router(cover_letter.router, dependencies=auth_deps)
+    app.include_router(qa.router, dependencies=auth_deps)
     app.include_router(debrief.router, dependencies=auth_deps)
     app.include_router(interview_stages.router, dependencies=auth_deps)
     app.include_router(score_revision.router, dependencies=auth_deps)

@@ -12,8 +12,9 @@
 текст письма пишется в вакансию, а вакансия переводится в бакет «Сам откликнется»
 очереди автооткликов — отправку делает расширение со своими лимитами и капчей.
 
-Инструменты правил страны (K-1), калькулятора (K-3) и памяти (M-1) добавятся вместе
-с этими модулями — здесь их нет, чтобы не плодить заглушки.
+Инструмент правил страны `search_country_facts` (K-1) ходит в базу знаний
+`core.domains.relocation` (законы о визах, налогах, банках). Калькулятор (K-3) и память
+(M-1) добавятся вместе со своими модулями — здесь их нет, чтобы не плодить заглушки.
 
 Мост из контрактов в deepagents: `StepRecorder` копит факты шага, `to_langchain_tools`
 оборачивает контракты в `StructuredTool`.
@@ -53,7 +54,9 @@ from core.domains.opportunities.work_terms import get_or_extract_work_terms
 from core.domains.pipeline.auto_apply.overrides import set_override
 from core.domains.profile.international import derive_international_readiness
 from core.domains.profile.structured_store import read_resume_data_for_account
+from core.domains.relocation.search import aget_kb
 from core.kernel.errors import DomainError, InvalidInput, NotFound, RateLimited
+from core.platform.llm.embeddings import embed_texts, rerank_scores
 
 logger = logging.getLogger(__name__)
 
@@ -93,6 +96,28 @@ class SearchVacanciesArgs(BaseModel):
     )
     min_overall_score: int = Field(
         default=0, ge=0, le=100, description="Минимальный балл оценки 0–100; 0 — без фильтра"
+    )
+
+
+class SearchCountryFactsArgs(BaseModel):
+    """Искать в базе знаний по странам: законы о визах, ВНЖ, налогах, банках, работе."""
+
+    query: str = Field(
+        min_length=3,
+        max_length=400,
+        description=(
+            "Вопрос или ключевые слова: страна, тема, объект (например «налог на доходы "
+            "индивидуального предпринимателя», «разрешение на работу иностранца»). Пиши на "
+            "языке закона страны: по-русски для Казахстана, Армении, Узбекистана, "
+            "по-английски для ОАЭ и Грузии."
+        ),
+    )
+    country: str | None = Field(
+        default=None,
+        description=(
+            "Страна или её код (Казахстан/kz, ОАЭ/ae, Грузия/ge, Армения/am, Узбекистан/uz). "
+            "Не указана — поиск по всем странам."
+        ),
     )
 
 
@@ -243,6 +268,19 @@ def tool_brief(tool: str, result: dict[str, Any]) -> str:
         quotes = len(result.get("evidence") or [])
         text = ", ".join(known) if known else "условия в тексте не указаны"
         return f"{text}; цитат: {quotes}"
+    if tool == "search_country_facts":
+        total = int(result.get("total") or 0)
+        if total == 0:
+            return "в базе знаний ничего не найдено"
+        rows = [
+            f"{item.get('doc')}, стр. {item.get('page_start')}"
+            for item in result.get("fragments") or []
+            if isinstance(item, dict)
+        ]
+        shown = "; ".join(rows[:_BRIEF_TITLES])
+        rest = total - min(len(rows), _BRIEF_TITLES)
+        mode = "по словам" if result.get("mode") == "bm25" else "гибрид + реранк"
+        return f"найдено {total} ({mode}): {shown}" + (f" и ещё {rest}" if rest > 0 else "")
     if tool == "score_vacancy":
         score = result.get("overall_score")
         rec = _RECOMMENDATION_TEXT.get(str(result.get("recommendation")), "")
@@ -549,6 +587,71 @@ async def queue_application(args: BaseModel, ctx: ToolContext) -> dict[str, Any]
     return submission
 
 
+# ------------------------------------------------------------------- база знаний (K-1)
+
+
+_MAX_FRAGMENT_CHARS = 3500
+"""Потолок текста фрагмента в результате: статья закона целиком, но не глава."""
+
+
+@as_tool_data
+async def search_country_facts(args: BaseModel, ctx: ToolContext) -> dict[str, Any]:
+    """Поиск по базе знаний стран: гибрид (слова + смысл) с реранком, 5 лучших статей.
+
+    Каждая запись несёт адрес цитаты (закон, страница) и текст статьи. Ключ `evidence` —
+    те же тексты: судья сверяет цитаты ответа с ними подстрокой (A-5). Если эмбеддинги
+    или реранк недоступны, честно падаем на поиск по словам — база всё равно отвечает.
+    """
+    assert isinstance(args, SearchCountryFactsArgs)
+    kb = await aget_kb()
+    mode = "hybrid"
+    try:
+        hits = await kb.search(
+            args.query,
+            mode=mode,
+            top_k=MAX_RESULT_ITEMS,
+            country=args.country,
+            embedder=embed_texts,
+            reranker=rerank_scores,
+        )
+    except (NotFound, InvalidInput):
+        raise
+    except Exception as exc:  # noqa: BLE001 — сбой провайдера эмбеддингов не должен прятать базу
+        logger.warning("search_country_facts: плотный поиск недоступен, ищем по словам: %s", exc)
+        mode = "bm25"
+        hits = await kb.search(args.query, mode=mode, top_k=MAX_RESULT_ITEMS, country=args.country)
+    fragments = [
+        {
+            "id": hit.fragment.id,
+            "doc": hit.fragment.doc,
+            "country": hit.fragment.country,
+            "page_start": hit.fragment.page_start,
+            "page_end": hit.fragment.page_end,
+            "title": hit.fragment.title,
+            "text": hit.fragment.text[:_MAX_FRAGMENT_CHARS],
+            "score": round(hit.score, 4),
+        }
+        for hit in hits
+    ]
+    if not fragments:
+        return {
+            "total": 0,
+            "fragments": [],
+            "evidence": [],
+            "mode": mode,
+            "hint": (
+                "В базе знаний ничего не нашлось. Переформулируй запрос словами закона "
+                "(название налога, визы, процедуры) или укажи страну."
+            ),
+        }
+    return {
+        "total": len(fragments),
+        "fragments": fragments,
+        "evidence": [{"field": "text", "quote": item["text"]} for item in fragments],
+        "mode": mode,
+    }
+
+
 # ------------------------------------------------------------------- каталог
 
 
@@ -575,11 +678,25 @@ TOOLS: tuple[Tool, ...] = (
             "минимальный балл. Используй, чтобы подобрать варианты или взять id вакансии "
             "для остальных инструментов. Если база пуста — в ответе будет hint с просьбой "
             "запустить сбор в расширении. Не используй для правил страны — для этого "
-            "позже появится инструмент базы знаний."
+            "search_country_facts."
         ),
         args_model=SearchVacanciesArgs,
         kind="read",
         fn=search_vacancies,
+    ),
+    Tool(
+        name="search_country_facts",
+        description=(
+            "Ищет в базе знаний по странам — официальные тексты законов о визах и ВНЖ, "
+            "налогах для ИП и B2B, банках и валюте, разрешениях на работу. Возвращает до 5 "
+            "статей закона с адресом (закон, страницы) и текстом, по которым надо цитировать. "
+            "Страны базы: Казахстан, Узбекистан, Армения, ОАЭ, Грузия. Используй для "
+            "любого вопроса о правилах страны; если ничего не нашлось — так и скажи, не "
+            "выдумывай визы, ставки и сроки."
+        ),
+        args_model=SearchCountryFactsArgs,
+        kind="read",
+        fn=search_country_facts,
     ),
     Tool(
         name="read_work_terms",

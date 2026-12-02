@@ -36,6 +36,7 @@ from core.platform.llm.registry import LlmFeature, chat_model_for, require_featu
 from core.platform.llm.usage import (
     UsageFact,
     begin_usage_capture,
+    chain_usage_capture,
     default_usage_sink,
     end_usage_capture,
     flush_usage_capture,
@@ -476,6 +477,7 @@ async def run(
             if facts:
                 flush_usage_capture(facts)
             end_usage_capture(capture_token)
+            chain_usage_capture(facts)
 
 
 async def _stream_with_usage_flush(
@@ -510,6 +512,7 @@ async def _stream_with_usage_flush(
         if facts:
             flush_usage_capture(facts)
         end_usage_capture(capture_token)
+        chain_usage_capture(facts)
 
 
 def _watch_for_stall(feat: LlmFeature) -> asyncio.Task[None] | None:

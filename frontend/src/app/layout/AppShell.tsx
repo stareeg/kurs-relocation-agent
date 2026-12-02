@@ -1,6 +1,7 @@
 import { Fragment, useCallback, useEffect, useRef, useState, type ComponentProps } from "react"
 import { NavLink, Outlet, useLocation, useNavigate } from "react-router-dom"
 import {
+  BookOpen,
   Briefcase,
   Building2,
   Camera,
@@ -66,6 +67,7 @@ type NavItem = { to: string; label: string; icon: typeof MessageSquare }
 const NAV_GROUPS: ReadonlyArray<ReadonlyArray<NavItem>> = [
   [
     { to: "/chat", label: "Агент", icon: MessageSquare },
+    { to: "/qa", label: "База знаний", icon: BookOpen },
     { to: "/jobs", label: "Вакансии", icon: Kanban },
     { to: "/resume", label: "Резюме", icon: FileText },
     { to: "/screening", label: "Скрининги", icon: Headset },
