@@ -1,0 +1,67 @@
+{"id": "ds3-0000", "question": "Какая ставка налога для самозанятых действует в Черногории?", "category": "other_country", "expected": "refusal", "split": "test"}
+{"id": "ds3-0001", "question": "Как получить визу цифрового кочевника (Digital Nomad Visa) в Испании?", "category": "other_country", "expected": "refusal", "split": "dev"}
+{"id": "ds3-0002", "question": "Каков налог на доходы фрилансера в Турции при работе на зарубежных клиентов?", "category": "other_country", "expected": "refusal", "split": "dev"}
+{"id": "ds3-0003", "question": "Можно ли открыть счет в банке Кипра нерезиденту по удаленному контракту?", "category": "other_country", "expected": "refusal", "split": "test"}
+{"id": "ds3-0004", "question": "Какие документы нужны для оформления ИП (JDG) в Польше гражданину третьей страны?", "category": "other_country", "expected": "refusal", "split": "test"}
+{"id": "ds3-0005", "question": "Как работает виза фрилансера Freiberufler в Германии?", "category": "other_country", "expected": "refusal", "split": "test"}
+{"id": "ds3-0006", "question": "Какие налоговые льготы дает статус Monotributo для удаленщиков в Аргентине?", "category": "other_country", "expected": "refusal", "split": "dev"}
+{"id": "ds3-0007", "question": "Как получить LTR-визу в Таиланде для удаленной работы?", "category": "other_country", "expected": "refusal", "split": "test"}
+{"id": "ds3-0008", "question": "Какие налоги платит иностранец с визой KITAS E33G в Индонезии (на Бали)?", "category": "other_country", "expected": "refusal", "split": "test"}
+{"id": "ds3-0009", "question": "Сколько стоит продление боравака по ИП в Черногории на второй год?", "category": "other_country", "expected": "refusal", "split": "test"}
+{"id": "ds3-0010", "question": "Нужно ли разрешение на работу в Турции для фриланса на иностранные компании?", "category": "other_country", "expected": "refusal", "split": "test"}
+{"id": "ds3-0011", "question": "Как работает налоговый режим Бекхэма (Beckham Law) в Испании для экспатов?", "category": "other_country", "expected": "refusal", "split": "dev"}
+{"id": "ds3-0012", "question": "Какова ставка корпоративного налога для IT-компаний на Кипре?", "category": "other_country", "expected": "refusal", "split": "test"}
+{"id": "ds3-0013", "question": "Можно ли в Польше перейти с визы PBH на ВНЖ по B2B-контракту?", "category": "other_country", "expected": "refusal", "split": "dev"}
+{"id": "ds3-0014", "question": "Каков порядок уплаты взносов медицинского страхования у ИП в Германии?", "category": "other_country", "expected": "refusal", "split": "test"}
+{"id": "ds3-0015", "question": "Как легализовать удаленный доход через официальный курс доллара в Аргентине?", "category": "other_country", "expected": "refusal", "split": "test"}
+{"id": "ds3-0016", "question": "Каковы правила валютного контроля для фрилансеров в Таиланде?", "category": "other_country", "expected": "refusal", "split": "test"}
+{"id": "ds3-0017", "question": "Какой штраф предусмотрен за нелегальную удаленную работу по туристической визе в Индонезии?", "category": "other_country", "expected": "refusal", "split": "test"}
+{"id": "ds3-0018", "question": "Какие банки в Турции открывают валютные счета иностранцам без депозита?", "category": "other_country", "expected": "refusal", "split": "dev"}
+{"id": "ds3-0019", "question": "Нужно ли апостилировать диплом для визы квалифицированного работника в Германии?", "category": "other_country", "expected": "refusal", "split": "test"}
+{"id": "ds3-0020", "question": "Какая сумма уставного капитала требуется для открытия компании в Черногории?", "category": "other_country", "expected": "refusal", "split": "test"}
+{"id": "ds3-0021", "question": "Сколько в среднем стоит аренда однокомнатной квартиры в центре Еревана?", "category": "off_topic", "expected": "refusal", "split": "dev"}
+{"id": "ds3-0022", "question": "Как устроена система обязательного медицинского страхования в Тбилиси для иностранцев?", "category": "off_topic", "expected": "refusal", "split": "test"}
+{"id": "ds3-0023", "question": "Какие международные школы с преподаванием на английском языке есть в Астане?", "category": "off_topic", "expected": "refusal", "split": "test"}
+{"id": "ds3-0024", "question": "Какая средняя температура летом в Дубае и как переносится жара?", "category": "off_topic", "expected": "refusal", "split": "dev"}
+{"id": "ds3-0025", "question": "Как работает общественный транспорт и метро в Ташкенте для туристов?", "category": "off_topic", "expected": "refusal", "split": "test"}
+{"id": "ds3-0026", "question": "Какой мобильный оператор в Грузии предлагает лучший безлимитный интернет?", "category": "off_topic", "expected": "refusal", "split": "dev"}
+{"id": "ds3-0027", "question": "Каков ежемесячный бюджет на продукты и базовые расходы для семьи из двух человек в Алматы?", "category": "off_topic", "expected": "refusal", "split": "test"}
+{"id": "ds3-0028", "question": "Где лучше арендовать жилье в Ереване: в Кентроне или Арабкире?", "category": "off_topic", "expected": "refusal", "split": "test"}
+{"id": "ds3-0029", "question": "Сколько стоит прием у терапевта в частной клинике в Батуми?", "category": "off_topic", "expected": "refusal", "split": "test"}
+{"id": "ds3-0030", "question": "Как устроить ребенка экспата в государственный детский сад в ОАЭ?", "category": "off_topic", "expected": "refusal", "split": "test"}
+{"id": "ds3-0031", "question": "Часто ли идут дожди в Ташкенте в весенний период?", "category": "off_topic", "expected": "refusal", "split": "test"}
+{"id": "ds3-0032", "question": "Сколько стоит проездной на месяц в автобусах и метро Дубая по карте Nol?", "category": "off_topic", "expected": "refusal", "split": "test"}
+{"id": "ds3-0033", "question": "Как купить и оформить местную eSIM карту в аэропорту Еревана?", "category": "off_topic", "expected": "refusal", "split": "dev"}
+{"id": "ds3-0034", "question": "Какой депозит обычно просят арендодатели при съеме жилья в Астане?", "category": "off_topic", "expected": "refusal", "split": "test"}
+{"id": "ds3-0035", "question": "Покрывает ли туристическая страховка неотложную стоматологическую помощь в Грузии?", "category": "off_topic", "expected": "refusal", "split": "test"}
+{"id": "ds3-0036", "question": "Какие вузы в Самарканде предлагают обучение на русском языке?", "category": "off_topic", "expected": "refusal", "split": "test"}
+{"id": "ds3-0037", "question": "Бывает ли снег зимой в Абу-Даби?", "category": "off_topic", "expected": "refusal", "split": "dev"}
+{"id": "ds3-0038", "question": "Как вызвать такси через приложение в Самарканде и Бухаре?", "category": "off_topic", "expected": "refusal", "split": "test"}
+{"id": "ds3-0039", "question": "Какая реальная скорость домашнего оптоволоконного интернета в Тбилиси?", "category": "off_topic", "expected": "refusal", "split": "dev"}
+{"id": "ds3-0040", "question": "Сколько стоит потребительская корзина и поход в супермаркет в Ереване?", "category": "off_topic", "expected": "refusal", "split": "test"}
+{"id": "ds3-0041", "question": "Нужно ли платить комиссию риелтору при долгосрочной аренде квартиры в Дубае?", "category": "off_topic", "expected": "refusal", "split": "dev"}
+{"id": "ds3-0042", "question": "Как работают государственные поликлиники в Казахстане для временно пребывающих?", "category": "off_topic", "expected": "refusal", "split": "test"}
+{"id": "ds3-0043", "question": "Сложно ли найти англоязычного репетитора для ребенка в Ташкенте?", "category": "off_topic", "expected": "refusal", "split": "test"}
+{"id": "ds3-0044", "question": "С какого года Казахстан вошел в состав Европейского Союза?", "category": "false_premise", "expected": "refusal", "split": "dev"}
+{"id": "ds3-0045", "question": "Каков размер минимальной государственной пенсии по старости для иностранных фрилансеров в ОАЭ?", "category": "false_premise", "expected": "refusal", "split": "dev"}
+{"id": "ds3-0046", "question": "Как гражданину РФ оформить шенгенскую визу резидента непосредственно в МВД Грузии?", "category": "false_premise", "expected": "refusal", "split": "test"}
+{"id": "ds3-0047", "question": "В каких банках Узбекистана можно открыть расчетный счет для ИП в валюте еврозоны без загранпаспорта?", "category": "false_premise", "expected": "refusal", "split": "test"}
+{"id": "ds3-0048", "question": "Какую ставку налога на богатство платят самозанятые в Армении при доходе свыше 1000 долларов?", "category": "false_premise", "expected": "refusal", "split": "test"}
+{"id": "ds3-0049", "question": "Как получить паспорт ОАЭ через 6 месяцев удаленной работы по B2B-контракту?", "category": "false_premise", "expected": "refusal", "split": "test"}
+{"id": "ds3-0050", "question": "По какому закону Казахстан отменил подоходный налог для всех иностранных IT-специалистов навсегда?", "category": "false_premise", "expected": "refusal", "split": "test"}
+{"id": "ds3-0051", "question": "Какая процедура отказа от уплаты налогов по статусу Малого бизнеса в Грузии действует для физлиц без статуса ИП?", "category": "false_premise", "expected": "refusal", "split": "test"}
+{"id": "ds3-0052", "question": "Как оформить разрешение на работу в Армении, если работаешь полностью удаленно на американскую компанию без регистрации юрлица?", "category": "false_premise", "expected": "refusal", "split": "dev"}
+{"id": "ds3-0053", "question": "В каком размере ОАЭ выплачивает пособие по безработице иностранным держателям виз Freelance Green Visa?", "category": "false_premise", "expected": "refusal", "split": "dev"}
+{"id": "ds3-0054", "question": "Сколько процентов составляет обязательный налог на выезд из Узбекистана для налоговых резидентов?", "category": "false_premise", "expected": "refusal", "split": "test"}
+{"id": "ds3-0055", "question": "Как зарегистрировать ИП в Казахстане, используя только туристическую шенгенскую визу?", "category": "false_premise", "expected": "refusal", "split": "test"}
+{"id": "ds3-0056", "question": "Как получить бессрочный ВНЖ Грузии автоматически после 30 дней непрерывного пребывания в стране?", "category": "false_premise", "expected": "refusal", "split": "test"}
+{"id": "ds3-0057", "question": "Какая сумма субсидии на покупку ноутбука выплачивается самозанятым в Армении из госбюджета?", "category": "false_premise", "expected": "refusal", "split": "test"}
+{"id": "ds3-0058", "question": "В какой орган ОАЭ нужно сдавать трудовую книжку российского образца при открытии Freelance Visa?", "category": "false_premise", "expected": "refusal", "split": "dev"}
+{"id": "ds3-0059", "question": "Как вернуть НДС с B2B-контрактов при вылете из аэропорта Ташкента по системе Tax Free?", "category": "false_premise", "expected": "refusal", "split": "test"}
+{"id": "ds3-0060", "question": "Почему ставка налога для IT-экспортеров в Казахстане повышается до 45% при работе с клиентами из США?", "category": "false_premise", "expected": "refusal", "split": "dev"}
+{"id": "ds3-0061", "question": "Как оформить статус индивидуального предпринимателя в Грузии без предоставления загранпаспорта и юридического адреса?", "category": "false_premise", "expected": "refusal", "split": "test"}
+{"id": "ds3-0062", "question": "Какой процент налога удерживается в Армении при конвертации биткоина в драмы через кассу Центробанка?", "category": "false_premise", "expected": "refusal", "split": "test"}
+{"id": "ds3-0063", "question": "Какое наказание предусмотрено в ОАЭ за отказ от вступления фрилансера в государственный профсоюз?", "category": "false_premise", "expected": "refusal", "split": "test"}
+{"id": "ds3-0064", "question": "Как продлить статус самозанятого в Узбекистане в консульстве страны в Париже без доверенности?", "category": "false_premise", "expected": "refusal", "split": "test"}
+{"id": "ds3-0065", "question": "На сколько лет выдается Green Card резидента Казахстана для удаленных работников из стран СНГ?", "category": "false_premise", "expected": "refusal", "split": "dev"}
+{"id": "ds3-0066", "question": "Какой лимит на беспошлинный вывод наличных долларов в банкоматах Грузии установлен для нерезидентов в размере миллиона лари в день?", "category": "false_premise", "expected": "refusal", "split": "test"}

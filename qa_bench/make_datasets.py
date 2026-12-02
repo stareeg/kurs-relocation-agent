@@ -198,11 +198,21 @@ _MCQ_SYSTEM = (
     "Верни structured response: options — список из 4 строк."
 )
 _COMPARE_SYSTEM = (
-    "Даны два фрагмента законов разных стран на одну тему. Составь один вопрос-сравнение, для "
-    "ответа на который нужны оба фрагмента («В какой стране …?», «Чем отличается …?»), с кратким "
-    "ответом (1–10 слов), который следует из обоих фрагментов. Вопрос должен называть обе страны. "
-    "Если фрагменты несравнимы — question оставь пустым. Верни structured response: question, answer."
+    "Даны два фрагмента законов разных стран на одну тему. Составь один вопрос, для ответа на "
+    "который нужны оба фрагмента: «В какой стране …?», «Чем отличается … в этих двух странах?», "
+    "«Что общего у …?». Ответ — краткий (1–12 слов), следует из обоих фрагментов. Вопрос должен "
+    "называть обе страны и быть понятен без фрагментов. Только если темы фрагментов действительно "
+    "разные — оставь question пустым. Верни structured response: question, answer."
 )
+COUNTRY_RU = {
+    "kz": "Казахстан",
+    "uz": "Узбекистан",
+    "am": "Армения",
+    "ae": "ОАЭ",
+    "ge": "Грузия",
+    "rs": "Сербия",
+    "guide": "гайд по переезду",
+}
 
 
 class GenFacts(BaseModel):
@@ -617,24 +627,34 @@ async def step_mcq() -> None:
 
 
 async def step_compare(pairs_target: int = COMPARE_PAIRS) -> None:
-    chunks = [
-        c
-        for c in _usable_chunks()
-        if MIN_CHUNK_CHARS <= len(c.text) <= 2500 and c.topic in ("tax", "labour", "residence")
-    ]
-    by_topic: dict[str, list[Fragment]] = defaultdict(list)
-    for chunk in chunks:
-        by_topic[chunk.topic].append(chunk)
+    """Пары — семантические соседи из разных стран: случайные статьи одной темы почти несравнимы."""
+    from core.domains.relocation.vectors import VectorIndex
+
+    usable = [c for c in _usable_chunks() if len(c.text) <= 2500]
+    by_id = {c.id: c for c in usable}
+    index = VectorIndex.load()
+    row_of = {chunk_id: row for row, chunk_id in enumerate(index.ids)}
     rng = random.Random(SEED)
+    seeds = [c for c in usable if c.topic in ("tax", "labour", "residence", "money")]
+    rng.shuffle(seeds)
     pairs: list[tuple[Fragment, Fragment]] = []
-    for topic, pool in by_topic.items():
-        by_country: dict[str, list[Fragment]] = defaultdict(list)
-        for chunk in pool:
-            by_country[chunk.country].append(chunk)
-        countries = sorted(by_country)
-        for _ in range(pairs_target // len(by_topic) + 5):
-            a, b = rng.sample(countries, 2)
-            pairs.append((rng.choice(by_country[a]), rng.choice(by_country[b])))
+    for seed in seeds:
+        if len(pairs) >= pairs_target * 2:
+            break
+        row = row_of.get(seed.id)
+        if row is None:
+            continue
+        vector = index.rows[row]
+        best = None
+        for other_row, other_id in enumerate(index.ids):
+            other = by_id.get(other_id)
+            if other is None or other.country == seed.country or other.topic != seed.topic:
+                continue
+            score = sum(a * b for a, b in zip(vector, index.rows[other_row], strict=True))
+            if best is None or score > best[0]:
+                best = (score, other)
+        if best and best[0] >= 0.45:
+            pairs.append((seed, best[1]))
     print(f"DS5: пар фрагментов {len(pairs)}", flush=True)
 
     async def gen(pair: tuple[Fragment, Fragment]) -> Compare | None:
@@ -642,15 +662,20 @@ async def step_compare(pairs_target: int = COMPARE_PAIRS) -> None:
         return await _run(
             _COMPARE_FEATURE,
             system=_COMPARE_SYSTEM,
-            user=f"Фрагмент A ({a.country}, {a.doc}):\n{a.text}\n\nФрагмент B ({b.country}, {b.doc}):\n{b.text}",
+            user=f"Фрагмент A ({COUNTRY_RU.get(a.country, a.country)}, {a.doc}):\n{a.text}\n\n"
+            f"Фрагмент B ({COUNTRY_RU.get(b.country, b.country)}, {b.doc}):\n{b.text}",
             schema=Compare,
         )
 
     results = await _gather_limited(pairs, gen)
     rows: list[dict[str, Any]] = []
+    seen_questions: set[str] = set()
     for (a, b), item in zip(pairs, results, strict=True):
         if item is None or not item.question.strip() or _bad_question(item.question):
             continue
+        if _norm(item.question) in seen_questions:
+            continue
+        seen_questions.add(_norm(item.question))
         rows.append(
             {
                 "id": f"ds5-{len(rows):04d}",

@@ -97,3 +97,5 @@ qa_bench/data/*
 qa_bench/results/**/*.jsonl
 qa_bench/__pycache__/
 qa_bench/datasets/_generate.log
+qa_bench/deck/deck.html
+qa_bench/results/dataset_audit.json

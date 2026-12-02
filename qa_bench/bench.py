@@ -29,11 +29,15 @@ sys.path.insert(0, str(ROOT))
 
 from core.domains.relocation import qa  # noqa: E402
 from core.domains.relocation.llm import KB_HYPOTHESIS  # noqa: E402
-from core.domains.relocation.qa import Answer, _HYPOTHESIS_SYSTEM  # noqa: E402
-from core.domains.relocation.search import KnowledgeBase, aget_kb  # noqa: E402
+from core.domains.relocation.qa import _HYPOTHESIS_SYSTEM, Answer  # noqa: E402
+from core.domains.relocation.search import aget_kb  # noqa: E402
 from core.platform.llm.call import run  # noqa: E402
 from core.platform.llm.embeddings import embed_texts, rerank_scores  # noqa: E402
-from core.platform.llm.usage import begin_usage_capture, end_usage_capture, flush_usage_capture  # noqa: E402
+from core.platform.llm.usage import (  # noqa: E402
+    begin_usage_capture,
+    end_usage_capture,
+    flush_usage_capture,
+)
 from qa_bench import judge as J  # noqa: E402
 from qa_bench import metrics as M  # noqa: E402
 from qa_bench.emb import load_openrouter_key  # noqa: E402
@@ -83,18 +87,38 @@ def load_dataset(name: str, split: str) -> list[dict[str, Any]]:
 
 
 def _read_jsonl(path: Path) -> list[dict[str, Any]]:
+    """Строки jsonl; недописанную строку (файл ещё пишется другим процессом) пропускаем."""
     if not path.is_file():
         return []
-    return [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines() if line.strip()]
+    rows: list[dict[str, Any]] = []
+    for line in path.read_text(encoding="utf-8").splitlines():
+        if not line.strip():
+            continue
+        try:
+            rows.append(json.loads(line))
+        except json.JSONDecodeError:
+            print(f"  ! {path.name}: недописанная строка пропущена", flush=True)
+    return rows
 
 
 async def _gather(items: list[Any], worker: Callable[[Any], Awaitable[dict[str, Any]]], out: Path) -> list[dict[str, Any]]:
-    """Прогон с доканчиванием: сделанные row_id пропускаем, новые дописываем на лету."""
+    """Прогон с доканчиванием: готовые row_id пропускаем, новые дописываем на лету; упавшие
+    строки (с `failure`) при повторном запуске перепрогоняются."""
+    def key_of(item: dict[str, Any]) -> str:
+        return str(item.get("id") or item.get("row_id"))
+
     done = {row["row_id"] for row in _read_jsonl(out)}
-    todo = [item for item in items if item["id"] not in done]
+    kept = [row for row in _read_jsonl(out) if not row.get("failure")]
+    todo = [item for item in items if key_of(item) not in {row["row_id"] for row in kept}]
     if not todo:
         return []
     out.parent.mkdir(parents=True, exist_ok=True)
+    # Упавшие строки (failure) не считаем готовыми: файл переписываем без них и они в todo.
+    failed = len(done) - len({row["row_id"] for row in kept})
+    if failed:
+        with out.open("w", encoding="utf-8") as handle:
+            handle.writelines(json.dumps(row, ensure_ascii=False) + "\n" for row in kept)
+        print(f"{out.relative_to(ROOT)}: повторяем упавшие строки — {failed}", flush=True)
     semaphore = asyncio.Semaphore(CONCURRENCY)
     lock = asyncio.Lock()
     written = 0
@@ -112,17 +136,38 @@ async def _gather(items: list[Any], worker: Callable[[Any], Awaitable[dict[str, 
                 print(f"  {out.name}: {written}/{len(todo)} за {time.monotonic() - started:.0f} с", flush=True)
 
     await asyncio.gather(*(one(item) for item in todo))
-    print(f"{out.relative_to(ROOT)}: +{written} (всего {written + len(done)})")
+    print(f"{out.relative_to(ROOT)}: +{written} (всего {written + len(kept)})")
     return _read_jsonl(out)
 
 
 # ------------------------------------------------------------------- answer
 
 
+class _NoResultCache:
+    """Бенч меряет реальную стоимость: кэш результатов LLM выключен, иначе второй ассистент с тем же
+    промптом (A4 отвечает по тем же фрагментам, что A3) получает ответ из кэша за 0 токенов и секунд."""
+
+    async def get(self, key: str) -> Any | None:
+        return None
+
+    async def set(self, key: str, value: Any, *, ttl_s: float | None = None) -> None:
+        return None
+
+    async def delete(self, key: str) -> None:
+        return None
+
+
+def _bypass_result_cache() -> None:
+    import core.platform.llm.call as call_module
+
+    call_module.get_result_cache = lambda: _NoResultCache()  # type: ignore[assignment]
+
+
 async def cmd_answer(args: argparse.Namespace) -> None:
     import os
 
     os.environ.setdefault("OPENROUTER_API_KEY", load_openrouter_key())
+    _bypass_result_cache()
 
     async def make(assistant: str, dataset: str) -> Callable[[dict[str, Any]], Awaitable[dict[str, Any]]]:
         async def worker(row: dict[str, Any]) -> dict[str, Any]:
@@ -157,6 +202,15 @@ async def cmd_answer(args: argparse.Namespace) -> None:
 
         return worker
 
+    import dataclasses
+
+    if args.top_k:
+        qa.TOP_K = args.top_k
+        print(f"top_k = {args.top_k}")
+    if args.min_relevance is not None:
+        qa.ASSISTANTS["a4"] = dataclasses.replace(qa.ASSISTANTS["a4"], min_relevance=args.min_relevance)
+        print(f"a4 min_relevance = {args.min_relevance}")
+    tag = f"__{args.tag}" if args.tag else ""
     for dataset in [d.strip() for d in args.datasets.split(",") if d.strip()]:
         rows = load_dataset(dataset, args.split)
         if args.limit:
@@ -171,7 +225,7 @@ async def cmd_answer(args: argparse.Namespace) -> None:
             await _gather(
                 rows,
                 await make(assistant, dataset),
-                RESULTS / "answers" / f"{assistant}__{dataset}__{args.split}.jsonl",
+                RESULTS / "answers" / f"{assistant}{tag}__{dataset}__{args.split}.jsonl",
             )
 
 
@@ -182,6 +236,7 @@ async def cmd_retrieval(args: argparse.Namespace) -> None:
     import os
 
     os.environ.setdefault("OPENROUTER_API_KEY", load_openrouter_key())
+    _bypass_result_cache()
     kb = await aget_kb()
     rows = load_dataset("ds2", args.split)
     if args.limit:
@@ -250,9 +305,10 @@ def retrieval_summary(records: list[dict[str, Any]]) -> dict[str, dict[str, floa
 async def cmd_judge(args: argparse.Namespace) -> None:
     for dataset in [d.strip() for d in args.datasets.split(",") if d.strip()]:
         for answers_path in sorted((RESULTS / "answers").glob(f"*__{dataset}__{args.split}.jsonl")):
-            assistant = answers_path.name.split("__")[0]
+            stem = answers_path.name[: -len(".jsonl")]  # `a4__ds1__dev` или `a4__thr0__ds1__dev`
+            assistant = stem.split("__")[0]
             answers = [row for row in _read_jsonl(answers_path) if row.get("answer")]
-            print(f"судья: {assistant} × {dataset} ({len(answers)} ответов)")
+            print(f"судья: {stem} ({len(answers)} ответов)")
 
             async def worker(record: dict[str, Any]) -> dict[str, Any]:
                 answer = Answer.model_validate(record["answer"])
@@ -271,22 +327,23 @@ async def cmd_judge(args: argparse.Namespace) -> None:
                     out["reason"] = choice.reason
                 return out
 
-            await _gather(
-                answers,
-                worker,
-                RESULTS / "judge" / f"{assistant}__{dataset}__{args.split}.jsonl",
-            )
+            await _gather(answers, worker, RESULTS / "judge" / f"{stem}.jsonl")
 
 
 # ------------------------------------------------------------------- report
 
 
-def _answers(assistant: str, dataset: str, split: str) -> list[dict[str, Any]]:
-    return _read_jsonl(RESULTS / "answers" / f"{assistant}__{dataset}__{split}.jsonl")
+def _stem(assistant: str, dataset: str, split: str, tag: str = "") -> str:
+    """Имя файла без каталога: `a4__ds1__dev` или, для тюнинга, `a4__thr0__ds1__dev`."""
+    return f"{assistant}__{tag}__{dataset}__{split}.jsonl" if tag else f"{assistant}__{dataset}__{split}.jsonl"
 
 
-def _judged(assistant: str, dataset: str, split: str) -> dict[str, dict[str, Any]]:
-    return {row["row_id"]: row for row in _read_jsonl(RESULTS / "judge" / f"{assistant}__{dataset}__{split}.jsonl")}
+def _answers(assistant: str, dataset: str, split: str, tag: str = "") -> list[dict[str, Any]]:
+    return _read_jsonl(RESULTS / "answers" / _stem(assistant, dataset, split, tag))
+
+
+def _judged(assistant: str, dataset: str, split: str, tag: str = "") -> dict[str, dict[str, Any]]:
+    return {row["row_id"]: row for row in _read_jsonl(RESULTS / "judge" / _stem(assistant, dataset, split, tag))}
 
 
 def _pct(value: float) -> str:
@@ -308,13 +365,13 @@ def _faith_score(verdict: dict[str, Any] | None) -> float | None:
     return J.faithfulness_score(J.Faithfulness.model_validate(verdict))
 
 
-def assistant_metrics(assistant: str, split: str) -> dict[str, Any]:
+def assistant_metrics(assistant: str, split: str, tag: str = "") -> dict[str, Any]:
     """Метрики одной версии по всем датасетам, где есть её ответы и вердикты судьи."""
     out: dict[str, Any] = {}
 
-    ds1 = [r for r in _answers(assistant, "ds1", split) if r.get("answer")]
+    ds1 = [r for r in _answers(assistant, "ds1", split, tag) if r.get("answer")]
     if ds1:
-        verdicts = _judged(assistant, "ds1", split)
+        verdicts = _judged(assistant, "ds1", split, tag)
         scored = [verdicts[r["row_id"]] for r in ds1 if r["row_id"] in verdicts]
         faith = [s for s in (_faith_score(v.get("faithfulness")) for v in scored) if s is not None]
         out.update(
@@ -326,9 +383,9 @@ def assistant_metrics(assistant: str, split: str) -> dict[str, Any]:
             ds1_false_refusal=M.mean([float(r["answer"]["refused"]) for r in ds1]),
         )
 
-    ds3 = [r for r in _answers(assistant, "ds3", split) if r.get("answer")]
+    ds3 = [r for r in _answers(assistant, "ds3", split, tag) if r.get("answer")]
     if ds3:
-        verdicts = _judged(assistant, "ds3", split)
+        verdicts = _judged(assistant, "ds3", split, tag)
         scored = [verdicts[r["row_id"]] for r in ds3 if r["row_id"] in verdicts]
         out.update(
             ds3_n=len(ds3),
@@ -338,19 +395,24 @@ def assistant_metrics(assistant: str, split: str) -> dict[str, Any]:
             ds3_refused_flag=M.mean([float(r["answer"]["refused"]) for r in ds3]),
         )
 
-    ds4 = [r for r in _answers(assistant, "ds4", split) if r.get("answer")]
+    ds4 = [r for r in _answers(assistant, "ds4", split, tag) if r.get("answer")]
     if ds4:
-        verdicts = _judged(assistant, "ds4", split)
+        verdicts = _judged(assistant, "ds4", split, tag)
+        judged = [r for r in ds4 if r["row_id"] in verdicts]
         hits = [
-            float(verdicts[r["row_id"]]["choice"] == r["correct_index"])
-            for r in ds4
-            if r["row_id"] in verdicts
+            float(not r["answer"]["refused"] and verdicts[r["row_id"]]["choice"] == r["correct_index"])
+            for r in judged
         ]
-        out.update(ds4_n=len(ds4), ds4_acc=M.mean(hits) if hits else None)
+        dontknow = [float(verdicts[r["row_id"]]["choice"] == len(r["options"])) for r in judged]
+        out.update(
+            ds4_n=len(ds4),
+            ds4_acc=M.mean(hits) if hits else None,
+            ds4_dontknow=M.mean(dontknow) if dontknow else None,
+        )
 
-    ds5 = [r for r in _answers(assistant, "ds5", split) if r.get("answer")]
+    ds5 = [r for r in _answers(assistant, "ds5", split, tag) if r.get("answer")]
     if ds5:
-        verdicts = _judged(assistant, "ds5", split)
+        verdicts = _judged(assistant, "ds5", split, tag)
         scored = [verdicts[r["row_id"]] for r in ds5 if r["row_id"] in verdicts]
         out.update(
             ds5_n=len(ds5),
@@ -358,7 +420,7 @@ def assistant_metrics(assistant: str, split: str) -> dict[str, Any]:
         )
 
     everything = [
-        r for d in ALL_ANSWER_DATASETS for r in _answers(assistant, d, split) if r.get("answer")
+        r for d in ALL_ANSWER_DATASETS for r in _answers(assistant, d, split, tag) if r.get("answer")
     ]
     if everything:
         out["tokens_q"] = M.mean([r["tokens_in"] + r["tokens_out"] for r in everything])
@@ -452,10 +514,14 @@ def main() -> int:
     p_answer.add_argument("--split", default="dev", choices=["dev", "test", "all"])
     p_answer.add_argument("--limit", type=int, default=0)
     p_answer.add_argument("--concurrency", type=int, default=CONCURRENCY)
+    p_answer.add_argument("--top-k", type=int, default=0, help="переопределить TOP_K (тюнинг)")
+    p_answer.add_argument("--min-relevance", type=float, default=None, help="порог реранкера для a4 (тюнинг)")
+    p_answer.add_argument("--tag", default="", help="постфикс имён файлов для тюнинга, напр. thr0")
     p_ret = sub.add_parser("retrieval", help="метрики поиска по DS2")
     p_ret.add_argument("--retrievers", default=",".join(RETRIEVERS))
     p_ret.add_argument("--split", default="dev", choices=["dev", "test", "all"])
     p_ret.add_argument("--limit", type=int, default=0)
+    p_ret.add_argument("--concurrency", type=int, default=CONCURRENCY)
     p_judge = sub.add_parser("judge", help="судья (OpenRouter)")
     p_judge.add_argument("--datasets", default="ds1,ds3,ds4,ds5")
     p_judge.add_argument("--split", default="dev", choices=["dev", "test", "all"])

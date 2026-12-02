@@ -14,8 +14,9 @@
 
 `data/raw/<country>/*.pdf` — официальные тексты законов (ru/en) и `data/sources.csv` — манифест
 (27 PDF, 4 064 страницы: Казахстан 2 488, Узбекистан 610, Армения 485, ОАЭ 261, Грузия 209,
-гайд 11). Откуда качать и какие сайты что отдают — `COLLECT_REPORT.md`. PDF не коммитятся,
-манифест — коммитится.
+гайд 11). В базу идут 26 документов на 3 227 страницы — устаревший Налоговый кодекс РК 2017 года
+(837 страниц) пропускается (`SKIP` в `build_chunks.py`). Откуда качать и какие сайты что отдают —
+`COLLECT_REPORT.md`. PDF не коммитятся, манифест — коммитится.
 
 ## Порядок работы
 
@@ -31,6 +32,15 @@
 | Метрики поиска | `source qa_bench/qa_env.sh && uv run python qa_bench/bench.py retrieval --split dev` | `results/retrieval/*.jsonl` |
 | Судья | `source qa_bench/judge_env.sh && uv run python qa_bench/bench.py judge --datasets ds1,ds3,ds4,ds5 --split dev` | `results/judge/*.jsonl` |
 | Сводная таблица | `uv run python qa_bench/bench.py report --split test` | `results/summary_test.md` + `.csv` |
+| Тюнинг на dev | `bench.py answer … --min-relevance 0 --tag thr0` и `… --top-k 3 --tag k3`, затем судья; `uv run python qa_bench/tuning_report.py` | `results/tuning.md` |
+| Согласие судьи с разметкой | `uv run python qa_bench/human_agreement.py sample`, заполнить `label`, `… score` | `results/human_agreement.md` |
+| Дека | `uv run python qa_bench/deck/build_deck.py --out …` → `render_deck.py` (инструменты деки «Курса») | HTML → PDF |
+
+Прогоны кэшируются построчно: повторный запуск доканчивает только недостающие строки; строки,
+упавшие с `failure`, при повторном запуске перепрогоняются. У GLM на инференс-ВМ 4 слота —
+`--concurrency` не выше 3–4 суммарно на все запущенные прогоны. В прогонах бенча кэш результатов
+LLM выключен (`_bypass_result_cache`): иначе ассистент с тем же промптом, что уже бежал (A4 отвечает
+по тем же фрагментам, что A3), получает ответ из кэша за 0 токенов и секунд.
 
 `qa_env.sh` — GLM через SSH-туннель на стенд (порт 18080) плюс OpenRouter-ключ из
 `Kurs/secrets`; `judge_env.sh` — только OpenRouter (судья `openai/gpt-4.1-mini`, `QA_JUDGE_MODEL`
