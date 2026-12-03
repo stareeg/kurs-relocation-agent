@@ -30,7 +30,7 @@ from core.app.agent.judge import (
     quote_status_full,
 )
 from core.app.agent.state import AgentState, Observation, PlanStep, RunLimits
-from core.app.agent.tools import TOOLS, TOOL_BY_NAME, ensure_tools_registered
+from core.app.agent.tools import TOOL_BY_NAME, TOOLS, ensure_tools_registered
 from tests.fakes import FakeDemoDb, ScriptedChatModel
 
 ensure_tools_registered()
@@ -268,7 +268,9 @@ def test_quote_inflected_form_goes_to_judge_not_fail():
         assert quote_status_full([fake], evidence) == ([fake], [], []), "другое слово — не форма"
 
     reordered = "на территории Республики Казахстан временно пребывающих"
-    assert quote_status_full([reordered], evidence) == ([reordered], [], []), "порядок слов — не форма"
+    assert quote_status_full([reordered], evidence) == ([reordered], [], []), (
+        "порядок слов — не форма"
+    )
 
 
 def test_same_stem_forms():
