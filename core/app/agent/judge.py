@@ -7,7 +7,10 @@
 
 Разделение труда (критерий 4.1): цитаты проверяются кодом подстрокой (приём
 `core/domains/opportunities/work_terms.py`: нормализация пробелов, casefold, минимум
-8 знаков), модель-судья оценивает только смысл. Провал отправляет агента на доработку:
+8 знаков), модель-судья оценивает только смысл. Код возвращает итог только за выдумку —
+цитату, у которой ни один кусок не опирается на материалы; неточные (найдена часть кусков)
+и согласованные (те же слова в другой грамматической форме) судит модель. Провал отправляет
+агента на доработку:
 в текущий план добавляется один шаг «собрать итог с дословными цитатами» (сделанные шаги
 остаются), петля ограничена `RunLimits.max_judge_reworks`, исчерпание — честный финал
 `judge_failed`. После выполненного действия доработки нет: повтор мог бы выполнить его
@@ -113,6 +116,12 @@ _ABBR_MAX = 4
 _GROUNDED_MIN = 12
 """Кусок цитаты, найденный дословно и такой длинный, «заземляет» цитату: остальное судит судья."""
 
+_STEM_MIN = 4
+_STEM_SHARE = 0.7
+"""Одна форма одного слова: общий префикс не короче 70% более короткой формы («связанные» /
+«связаны», «пребывающих» / «пребывающими»). Короче 4 знаков — только весь более короткий
+(«год» / «года»): «не» и «на» — разные слова."""
+
 
 def _quote_parts(quote: str) -> list[str]:
     """Куски цитаты (от 8 знаков, как сама цитата); без разрывов — вся цитата.
@@ -144,30 +153,83 @@ def is_quote(quote: str) -> bool:
     return len(quote.split()) >= _MIN_QUOTE_WORDS or len(quote.split()) == 1
 
 
-def quote_status(quotes: list[str], evidence: list[str]) -> tuple[list[str], list[str]]:
-    """`(провальные, неточные)` цитаты по материалам (подстрока, приём work_terms).
+_WORD_RE = re.compile(r"[^\W_]+")
 
-    Провал — цитата, в которой ни один кусок не найден дословно: это выдумка, итог возвращается
-    даже без модели-судьи. Неточная — найдена только часть кусков (или найденные короче
-    `_GROUNDED_MIN`): код её не судит, судья решает по смыслу, несёт ли неподтверждённая часть
-    утверждение (стенд, запуск 28: заголовок статьи с аббревиатурой «РК» вместо полного названия).
-    Цитата с пропуском «…» верна, когда каждый кусок дословно в материалах. Короткие «ёлочки»
-    (названия, термины) цитатой не считаются.
+
+def _words(text: str) -> list[str]:
+    return _WORD_RE.findall((text or "").casefold().replace("ё", "е"))
+
+
+def _same_stem(left: str, right: str) -> bool:
+    if left == right:
+        return True
+    shorter = min(len(left), len(right))
+    shared = 0
+    while shared < shorter and left[shared] == right[shared]:
+        shared += 1
+    if shorter < _STEM_MIN:
+        return shared == shorter and shorter >= 2
+    return shared >= _STEM_SHARE * shorter
+
+
+def _part_inflected(part: str, evidence_words: list[list[str]]) -> bool:
+    """Кусок стоит в материалах теми же словами подряд, только в другой грамматической форме."""
+    words = _words(part)
+    if not words:
+        return False
+    head = words[0]
+    for tokens in evidence_words:
+        for start in range(len(tokens) - len(words) + 1):
+            if not _same_stem(head, tokens[start]):
+                continue
+            if all(_same_stem(word, tokens[start + i]) for i, word in enumerate(words)):
+                return True
+    return False
+
+
+def quote_status_full(
+    quotes: list[str], evidence: list[str]
+) -> tuple[list[str], list[str], list[str]]:
+    """`(провальные, неточные, согласованные)` цитаты по материалам (подстрока, приём work_terms).
+
+    Провал — цитата, у которой ни один кусок не опирается на материалы: это выдумка, итог
+    возвращается даже без модели-судьи. Неточная — дословно найдена только часть кусков (или
+    найденные короче `_GROUNDED_MIN`). Согласованная — ненайденные куски стоят в материалах
+    теми же словами, но агент согласовал окончания со своим предложением («связанные
+    с принадлежностью к гражданству» вместо «связаны…» — стенд, запуск 29: три провала
+    подряд, судья признавал форму верной). Неточные и согласованные код не судит — решает
+    судья по смыслу. Цитата с пропуском «…» верна, когда каждый кусок дословно в материалах.
+    Короткие «ёлочки» (названия, термины) цитатой не считаются.
     """
     failures: list[str] = []
     partial: list[str] = []
+    inflected: list[str] = []
+    evidence_words: list[list[str]] | None = None
     for quote in quotes:
         if len(normalize_ws(quote)) >= 8 and not is_quote(quote):
             continue
         parts = _quote_parts(quote)
         found = [part for part in parts if _part_found(part, evidence)]
-        if len(found) == len(parts):
+        missing = [part for part in parts if part not in found]
+        if not missing:
             continue
         if any(len(normalize_ws(part)) >= _GROUNDED_MIN for part in found):
             partial.append(quote)
-        else:
-            failures.append(quote)
-    return failures, partial
+            continue
+        if any(len(normalize_ws(part)) >= _GROUNDED_MIN for part in missing):
+            if evidence_words is None:
+                evidence_words = [_words(text) for text in evidence]
+            if all(_part_inflected(part, evidence_words) for part in missing):
+                inflected.append(quote)
+                continue
+        failures.append(quote)
+    return failures, partial, inflected
+
+
+def quote_status(quotes: list[str], evidence: list[str]) -> tuple[list[str], list[str]]:
+    """`(провальные, неточные)`: неточные — все, кого код не судит (неточные и согласованные)."""
+    failures, partial, inflected = quote_status_full(quotes, evidence)
+    return failures, partial + inflected
 
 
 def quote_failures_of(quotes: list[str], evidence: list[str]) -> list[str]:
@@ -218,24 +280,26 @@ def has_findings(state: AgentState) -> bool:
     return any(o.summaries and o.error is None for o in state.get("observations") or [])
 
 
-def quote_check_full(state: AgentState) -> tuple[list[str], list[str], list[str], bool]:
-    """Код-проверка цитат итога: `(провальные, неточные, все цитаты, вывод без цитат)`.
+def quote_check_full(
+    state: AgentState,
+) -> tuple[list[str], list[str], list[str], list[str], bool]:
+    """Код-проверка цитат итога: `(провальные, неточные, согласованные, все, без цитат)`.
 
     Вывод без единой опоры-цитаты при живых данных — провал уровня 2 («вывод без
-    цитаты отправляет агента на доработку», критерий 4.1); каждая найденная цитата
-    обязана сходиться с материалами подстрокой — неточные (найденные частично) судит
-    модель-судья по смыслу.
+    цитаты отправляет агента на доработку», критерий 4.1); код возвращает итог только
+    за выдумку — неточные и согласованные судит модель-судья по смыслу. Последний
+    элемент — «вывод без цитат».
     """
     answer = final_answer_text(state)
     quotes = extract_quotes(answer)
-    failures, partial = quote_status(quotes, evidence_texts(state))
+    failures, partial, inflected = quote_status_full(quotes, evidence_texts(state))
     missing = has_findings(state) and not quotes
-    return failures, partial, quotes, missing
+    return failures, partial, inflected, quotes, missing
 
 
 def quote_check(state: AgentState) -> tuple[list[str], list[str], bool]:
-    """`(провальные цитаты, все цитаты, вывод без цитат)` — `quote_check_full` без неточных."""
-    failures, _, quotes, missing = quote_check_full(state)
+    """`(провальные цитаты, все цитаты, вывод без цитат)` — `quote_check_full` без судимых."""
+    failures, _, _, quotes, missing = quote_check_full(state)
     return failures, quotes, missing
 
 
@@ -273,13 +337,16 @@ def final_judge_inputs(
     quotes: list[str],
     missing: bool,
     partial: list[str] | None = None,
+    inflected: list[str] | None = None,
 ) -> str:
     """Вход судьи итога: цель, итог, материалы и результат код-проверки цитат."""
     evidence = "\n".join(evidence_texts(state))[:_EVIDENCE_LIMIT]
     code_report = (
         f"цитаты в выводе: {len(quotes)}; вывод без цитат: {'да' if missing else 'нет'}; "
         f"цитаты, которых нет в материалах: {', '.join(failures) if failures else 'нет'}; "
-        f"цитаты, найденные лишь частично: {', '.join(partial) if partial else 'нет'}"
+        f"цитаты, найденные лишь частично: {', '.join(partial) if partial else 'нет'}; "
+        f"цитаты в другой грамматической форме: "
+        f"{', '.join(inflected) if inflected else 'нет'}"
     )
     return (
         f"## Цель\n{state['goal']}\n\n"
@@ -297,9 +364,10 @@ def judge_node(
 ) -> Any:
     """Узел `judge` (A-5, уровень 2): цитаты кодом, смысл — моделью, сбой — не падение.
 
-    Проверка кодом детерминирована: найденные в выводе цитаты обязаны сходиться
-    с материалами подстрокой — расхождение это провал итога даже при недоступной
-    модели-судье. Отсутствие цитат («missing») — не приговор кода: судья видит это
+    Проверка кодом детерминирована: цитата, у которой ни один кусок не сходится
+    с материалами, — выдумка и провал итога даже при недоступной модели-судье.
+    Неточные и согласованные (другая грамматическая форма) код пропускает — их
+    судит модель. Отсутствие цитат («missing») — не приговор кода: судья видит это
     данными и решает по смыслу, являются ли фразы выводами, требующими опоры
     (отчёт о действии и честное «данных нет» цитаты не требуют). Провал отправляет
     агента на доработку (ребро ведёт в `plan`), пока не исчерпаны `reworks_used`;
@@ -308,7 +376,7 @@ def judge_node(
     """
 
     async def _judge(state: AgentState, config: RunnableConfig) -> dict[str, Any]:
-        failures, partial, quotes, missing = quote_check_full(state)
+        failures, partial, inflected, quotes, missing = quote_check_full(state)
         code_reason = ""
         if failures:
             code_reason = f"цитаты не сходятся с материалами: {', '.join(failures)}"
@@ -321,7 +389,9 @@ def judge_node(
                 messages = [
                     SystemMessage(content=load_prompt("judge")),
                     HumanMessage(
-                        content=final_judge_inputs(state, failures, quotes, missing, partial)
+                        content=final_judge_inputs(
+                            state, failures, quotes, missing, partial, inflected
+                        )
                     ),
                 ]
                 try:
@@ -379,6 +449,7 @@ def judge_node(
                         "verdict": verdict,
                         "reason": reason,
                         "quote_failures": list(failures),
+                        "quote_inflected": list(inflected),
                         "missing_quotes": missing,
                         "reworks_used": out.get("reworks_used", reworks),
                     },
@@ -441,6 +512,7 @@ __all__ = [
     "quote_check",
     "quote_failures_of",
     "quote_status",
+    "quote_status_full",
     "rework_step",
     "step_judge_inputs",
 ]

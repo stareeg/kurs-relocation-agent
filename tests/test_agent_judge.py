@@ -19,6 +19,7 @@ from core.app.agent.events import AgentEvent
 from core.app.agent.graph import AgentDeps, build_agent_graph, run_agent_goal
 from core.app.agent.judge import (
     JudgeSpec,
+    _same_stem,
     extract_quotes,
     final_answer_text,
     has_findings,
@@ -26,6 +27,7 @@ from core.app.agent.judge import (
     quote_check,
     quote_failures_of,
     quote_status,
+    quote_status_full,
 )
 from core.app.agent.state import AgentState, Observation, PlanStep, RunLimits
 from core.app.agent.tools import TOOLS, TOOL_BY_NAME, ensure_tools_registered
@@ -242,6 +244,42 @@ def test_quote_status_header_with_abbreviation_is_partial():
     assert quote_status([header], evidence) == ([], [header])
 
 
+def test_quote_inflected_form_goes_to_judge_not_fail():
+    """Цитата в другой грамматической форме — не выдумка: код отдаёт её судье (стенд, запуск 29)."""
+    evidence = [
+        "назначение на эти должности или занятие таким видом деятельности связаны "
+        "с принадлежностью к гражданству",
+        "с иностранными гражданами и лицами без гражданства, временно пребывающими "
+        "на территории Республики Казахстан",
+        "Разрешение выдается на срок до двенадцати месяцев.",
+    ]
+    inflected = [
+        "связанные с принадлежностью к гражданству",
+        "временно пребывающих на территории Республики Казахстан",
+        "Разрешение выдаётся на срок до двенадцати месяцев",
+    ]
+    assert quote_status_full(inflected, evidence) == ([], [], inflected)
+    assert quote_status(inflected, evidence) == ([], inflected), "неточные — все, кого судит модель"
+
+    own_words = "последнего изменения именно ст. 6 Закона о правовом положении иностранцев"
+    other_country = "временно пребывающих на территории Республики Узбекистан"
+    other_number = "Разрешение выдаётся на срок до двадцати месяцев"
+    for fake in (own_words, other_country, other_number):
+        assert quote_status_full([fake], evidence) == ([fake], [], []), "другое слово — не форма"
+
+    reordered = "на территории Республики Казахстан временно пребывающих"
+    assert quote_status_full([reordered], evidence) == ([reordered], [], []), "порядок слов — не форма"
+
+
+def test_same_stem_forms():
+    """Форма слова: общий префикс, «не» и «на» — разные слова, число — не форма."""
+    assert _same_stem("связанные", "связаны")
+    assert _same_stem("пребывающих", "пребывающими")
+    assert _same_stem("год", "года") and _same_stem("ст", "статья")
+    assert not _same_stem("не", "на") and not _same_stem("дни", "днях")
+    assert not _same_stem("двенадцати", "двадцати") and not _same_stem("казахстан", "узбекистан")
+
+
 def test_quote_check_missing_quote():
     """Вывод без единой цитаты при живых данных — провал уровня 2 (критерий 4.1)."""
     obs = Observation(step_id="s1", index=1, tools=["search_vacancies"], summaries=["поиск: 1"])
@@ -418,6 +456,38 @@ async def test_judge_node_model_meaning_pass_and_fail():
     assert out["judge_verdict"]["verdict"] == "fail"
     assert out["judge_verdict"]["reason"] == "цель не покрыта"
     assert out["reworks_used"] == 1
+
+
+async def test_judge_node_inflected_quote_is_for_the_model():
+    """Согласованная цитата не валит итог: без модели он идёт, с моделью — судится по смыслу."""
+    evidence = (
+        "назначение на эти должности или занятие таким видом деятельности связаны "
+        "с принадлежностью к гражданству"
+    )
+    obs = Observation(
+        step_id="s1",
+        index=1,
+        tools=["search_country_facts"],
+        summaries=["поиск: 1"],
+        evidence_quotes=[evidence],
+        answer="Ограничения есть: «связанные с принадлежностью к гражданству».",
+    )
+    out = await judge_node(None, RunLimits())(_state(observations=[obs]), None)
+    assert out["judge_verdict"]["verdict"] == "unverified"
+    assert out["reworks_used"] == 0 and "stop_reason" not in out
+
+    judge = CapturingChatModel(responses=[_judge_json("pass", "форма цитаты верна")])
+    out = await judge_node(judge, RunLimits())(_state(observations=[obs]), None)
+    assert out["judge_verdict"]["verdict"] == "pass"
+    report = judge.seen_prompts[1]
+    assert "цитаты, которых нет в материалах: нет" in report
+    assert (
+        "цитаты в другой грамматической форме: связанные с принадлежностью к гражданству" in report
+    )
+
+    judge_fail = ScriptedChatModel(responses=[_judge_json("fail", "утверждение не следует")])
+    out = await judge_node(judge_fail, RunLimits())(_state(observations=[obs]), None)
+    assert out["judge_verdict"]["verdict"] == "fail" and out["reworks_used"] == 1
 
 
 async def test_judge_node_crash_is_unverified():
