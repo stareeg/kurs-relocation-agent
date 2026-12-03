@@ -96,6 +96,10 @@ ELLIPSIS_RE = re.compile(r"\s*(?:…|\.{2,})\s*")
 """Пропуск внутри цитаты: модель склеивает две дословные части статьи через «…» или обрывает цитату
 «: …» (стенд, запуски 25 и 26 — итог трижды возвращался из-за одной такой цитаты)."""
 
+_PART_SPLIT_RE = re.compile(r"\s*(?:…|\.{2,}|[,;])\s*")
+"""Куски цитаты — между пропусками и запятыми/точками с запятой: куски закона, склеенные моделью
+через запятую, по отдельности дословны (стенд, запуск 28: «Статья 6 с изменениями, внесенными…»)."""
+
 _MIN_QUOTE_WORDS = 4
 """Цитата — от четырёх слов. Короче в «ёлочках» почти всегда названия законов и термины («О миграции
 населения», «временно пребывающих»), а не дословные выдержки (стенд, запуск 27): проверять их
@@ -106,13 +110,16 @@ _ABBR_MAX = 4
 """Название с аббревиатурой в конце: «О правовом положении иностранцев в РК» — материал даёт полное
 «…в Республике Казахстан». Хвост до 4 знаков считается аббревиатурой, если всё до него найдено."""
 
+_GROUNDED_MIN = 12
+"""Кусок цитаты, найденный дословно и такой длинный, «заземляет» цитату: остальное судит судья."""
+
 
 def _quote_parts(quote: str) -> list[str]:
-    """Куски цитаты между пропусками (от 8 знаков, как сама цитата); без пропусков — вся цитата.
+    """Куски цитаты (от 8 знаков, как сама цитата); без разрывов — вся цитата.
 
     Замыкающие знаки куска не важны: «…гражданства: …» и «…гражданства.» — одно и то же.
     """
-    parts = [part.strip().rstrip(".,;:") for part in ELLIPSIS_RE.split(quote)]
+    parts = [part.strip().rstrip(".,;:") for part in _PART_SPLIT_RE.split(quote)]
     parts = [part for part in parts if len(normalize_ws(part)) >= 8]
     return parts or [quote]
 
@@ -137,19 +144,35 @@ def is_quote(quote: str) -> bool:
     return len(quote.split()) >= _MIN_QUOTE_WORDS or len(quote.split()) == 1
 
 
-def quote_failures_of(quotes: list[str], evidence: list[str]) -> list[str]:
-    """Цитаты, которых нет в собранных материалах (подстрока, приём work_terms).
+def quote_status(quotes: list[str], evidence: list[str]) -> tuple[list[str], list[str]]:
+    """`(провальные, неточные)` цитаты по материалам (подстрока, приём work_terms).
 
-    Цитата с пропуском «…» верна, когда каждый её кусок находится в материалах дословно.
-    Короткие «ёлочки» (названия, термины) цитатой не считаются.
+    Провал — цитата, в которой ни один кусок не найден дословно: это выдумка, итог возвращается
+    даже без модели-судьи. Неточная — найдена только часть кусков (или найденные короче
+    `_GROUNDED_MIN`): код её не судит, судья решает по смыслу, несёт ли неподтверждённая часть
+    утверждение (стенд, запуск 28: заголовок статьи с аббревиатурой «РК» вместо полного названия).
+    Цитата с пропуском «…» верна, когда каждый кусок дословно в материалах. Короткие «ёлочки»
+    (названия, термины) цитатой не считаются.
     """
     failures: list[str] = []
+    partial: list[str] = []
     for quote in quotes:
         if len(normalize_ws(quote)) >= 8 and not is_quote(quote):
             continue
-        if not all(_part_found(part, evidence) for part in _quote_parts(quote)):
+        parts = _quote_parts(quote)
+        found = [part for part in parts if _part_found(part, evidence)]
+        if len(found) == len(parts):
+            continue
+        if any(len(normalize_ws(part)) >= _GROUNDED_MIN for part in found):
+            partial.append(quote)
+        else:
             failures.append(quote)
-    return failures
+    return failures, partial
+
+
+def quote_failures_of(quotes: list[str], evidence: list[str]) -> list[str]:
+    """Цитаты, которых нет в собранных материалах (подстрока, приём work_terms)."""
+    return quote_status(quotes, evidence)[0]
 
 
 def final_answer_text(state: AgentState) -> str:
@@ -195,17 +218,24 @@ def has_findings(state: AgentState) -> bool:
     return any(o.summaries and o.error is None for o in state.get("observations") or [])
 
 
-def quote_check(state: AgentState) -> tuple[list[str], list[str], bool]:
-    """Код-проверка цитат итога: `(проблемные цитаты, все цитаты, вывод без цитат)`.
+def quote_check_full(state: AgentState) -> tuple[list[str], list[str], list[str], bool]:
+    """Код-проверка цитат итога: `(провальные, неточные, все цитаты, вывод без цитат)`.
 
     Вывод без единой опоры-цитаты при живых данных — провал уровня 2 («вывод без
     цитаты отправляет агента на доработку», критерий 4.1); каждая найденная цитата
-    обязана сходиться с материалами подстрокой.
+    обязана сходиться с материалами подстрокой — неточные (найденные частично) судит
+    модель-судья по смыслу.
     """
     answer = final_answer_text(state)
     quotes = extract_quotes(answer)
-    failures = quote_failures_of(quotes, evidence_texts(state))
+    failures, partial = quote_status(quotes, evidence_texts(state))
     missing = has_findings(state) and not quotes
+    return failures, partial, quotes, missing
+
+
+def quote_check(state: AgentState) -> tuple[list[str], list[str], bool]:
+    """`(провальные цитаты, все цитаты, вывод без цитат)` — `quote_check_full` без неточных."""
+    failures, _, quotes, missing = quote_check_full(state)
     return failures, quotes, missing
 
 
@@ -238,13 +268,18 @@ _EVIDENCE_LIMIT = 4000
 
 
 def final_judge_inputs(
-    state: AgentState, failures: list[str], quotes: list[str], missing: bool
+    state: AgentState,
+    failures: list[str],
+    quotes: list[str],
+    missing: bool,
+    partial: list[str] | None = None,
 ) -> str:
     """Вход судьи итога: цель, итог, материалы и результат код-проверки цитат."""
     evidence = "\n".join(evidence_texts(state))[:_EVIDENCE_LIMIT]
     code_report = (
         f"цитаты в выводе: {len(quotes)}; вывод без цитат: {'да' if missing else 'нет'}; "
-        f"цитаты, которых нет в материалах: {', '.join(failures) if failures else 'нет'}"
+        f"цитаты, которых нет в материалах: {', '.join(failures) if failures else 'нет'}; "
+        f"цитаты, найденные лишь частично: {', '.join(partial) if partial else 'нет'}"
     )
     return (
         f"## Цель\n{state['goal']}\n\n"
@@ -273,7 +308,7 @@ def judge_node(
     """
 
     async def _judge(state: AgentState, config: RunnableConfig) -> dict[str, Any]:
-        failures, quotes, missing = quote_check(state)
+        failures, partial, quotes, missing = quote_check_full(state)
         code_reason = ""
         if failures:
             code_reason = f"цитаты не сходятся с материалами: {', '.join(failures)}"
@@ -285,7 +320,9 @@ def judge_node(
             if model is not None:
                 messages = [
                     SystemMessage(content=load_prompt("judge")),
-                    HumanMessage(content=final_judge_inputs(state, failures, quotes, missing)),
+                    HumanMessage(
+                        content=final_judge_inputs(state, failures, quotes, missing, partial)
+                    ),
                 ]
                 try:
                     spec = await _StructuredOutputRunnable(model, JudgeSpec, max_retries=1).ainvoke(
@@ -403,6 +440,7 @@ __all__ = [
     "judge_step_call",
     "quote_check",
     "quote_failures_of",
+    "quote_status",
     "rework_step",
     "step_judge_inputs",
 ]

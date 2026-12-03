@@ -25,6 +25,7 @@ from core.app.agent.judge import (
     judge_node,
     quote_check,
     quote_failures_of,
+    quote_status,
 )
 from core.app.agent.state import AgentState, Observation, PlanStep, RunLimits
 from core.app.agent.tools import TOOLS, TOOL_BY_NAME, ensure_tools_registered
@@ -206,9 +207,12 @@ def test_quote_failures_with_ellipsis():
     assert quote_failures_of([glued, cut + "гражданства: …"], evidence) == []
     assert quote_failures_of([glued.replace("…", "...")], evidence) == []
     invented = "Иностранная рабочая сила привлекается работодателями … без всяких разрешений"
-    assert quote_failures_of([invented], evidence) == [invented], (
-        "кусок без дословного совпадения — провал"
+    assert quote_status([invented], evidence) == ([], [invented]), (
+        "часть найдена — неточная, судит судья"
     )
+    assert quote_failures_of([invented], evidence) == []
+    fake = "Работодатели привлекают иностранцев без разрешений и квот, по заявлению работника"
+    assert quote_status([fake], evidence) == ([fake], []), "ни один кусок не найден — выдумка"
 
 
 def test_quote_failures_titles_and_terms():
@@ -227,6 +231,15 @@ def test_quote_failures_titles_and_terms():
     assert quote_failures_of(titles, evidence) == [], "названия и термины код не судит"
     fake = "Закон О правовом положении иностранцев в Замбии, статья 99"
     assert quote_failures_of([fake], evidence) == [fake], "чего нет в материалах — провал"
+
+
+def test_quote_status_header_with_abbreviation_is_partial():
+    """Заголовок статьи с аббревиатурой («…законами РК…») — неточная, не выдумка."""
+    evidence = [
+        "Статья 6 с изменениями, внесенными законами Республики Казахстан от 16.03.2001 № 164"
+    ]
+    header = "Статья 6 с изменениями, внесенными законами РК от 16.03.2001 № 164; от 12.01…"
+    assert quote_status([header], evidence) == ([], [header])
 
 
 def test_quote_check_missing_quote():
