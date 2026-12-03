@@ -211,6 +211,24 @@ def test_quote_failures_with_ellipsis():
     )
 
 
+def test_quote_failures_titles_and_terms():
+    """Короткие «ёлочки» — названия и термины, не цитаты; аббревиатура в названии — тоже."""
+    evidence = [
+        'search_country_facts: {"fragments": [{"doc": "О правовом положении иностранцев '
+        'в Республике Казахстан", "page_start": 3}]}',
+        "разрешительный порядок распространяется только на иностранных граждан, "
+        "временно пребывающих в Республике Казахстан",
+    ]
+    titles = [
+        "О правовом положении иностранцев в РК",
+        "временно пребывающих",
+        "О миграции населения",
+    ]
+    assert quote_failures_of(titles, evidence) == [], "названия и термины код не судит"
+    fake = "Закон О правовом положении иностранцев в Замбии, статья 99"
+    assert quote_failures_of([fake], evidence) == [fake], "чего нет в материалах — провал"
+
+
 def test_quote_check_missing_quote():
     """Вывод без единой цитаты при живых данных — провал уровня 2 (критерий 4.1)."""
     obs = Observation(step_id="s1", index=1, tools=["search_vacancies"], summaries=["поиск: 1"])

@@ -96,6 +96,16 @@ ELLIPSIS_RE = re.compile(r"\s*(?:…|\.{2,})\s*")
 """Пропуск внутри цитаты: модель склеивает две дословные части статьи через «…» или обрывает цитату
 «: …» (стенд, запуски 25 и 26 — итог трижды возвращался из-за одной такой цитаты)."""
 
+_MIN_QUOTE_WORDS = 4
+"""Цитата — от четырёх слов. Короче в «ёлочках» почти всегда названия законов и термины («О миграции
+населения», «временно пребывающих»), а не дословные выдержки (стенд, запуск 27): проверять их
+подстрокой — ложный провал итога. Выдуманная цитата в тестах — четыре слова, она остаётся
+цитатой."""
+
+_ABBR_MAX = 4
+"""Название с аббревиатурой в конце: «О правовом положении иностранцев в РК» — материал даёт полное
+«…в Республике Казахстан». Хвост до 4 знаков считается аббревиатурой, если всё до него найдено."""
+
 
 def _quote_parts(quote: str) -> list[str]:
     """Куски цитаты между пропусками (от 8 знаков, как сама цитата); без пропусков — вся цитата.
@@ -107,16 +117,39 @@ def _quote_parts(quote: str) -> list[str]:
     return parts or [quote]
 
 
+def _part_found(part: str, evidence: list[str]) -> bool:
+    if any(quote_in_text(part, e) for e in evidence):
+        return True
+    words = normalize_ws(part).split()
+    if len(words) > 1 and len(words[-1]) <= _ABBR_MAX:
+        stem = " ".join(words[:-1])
+        if any(quote_in_text(stem, e) for e in evidence):
+            return True
+    return False
+
+
+def is_quote(quote: str) -> bool:
+    """«Ёлочки» в выводе — цитата, если внутри не меньше `_MIN_QUOTE_WORDS` слов.
+
+    Иначе (два-три слова) — название закона или термин. Одно слово цитатой не считается,
+    но и названием не прощается: такая «цитата» по-прежнему проверяется и проваливается.
+    """
+    return len(quote.split()) >= _MIN_QUOTE_WORDS or len(quote.split()) == 1
+
+
 def quote_failures_of(quotes: list[str], evidence: list[str]) -> list[str]:
     """Цитаты, которых нет в собранных материалах (подстрока, приём work_terms).
 
     Цитата с пропуском «…» верна, когда каждый её кусок находится в материалах дословно.
+    Короткие «ёлочки» (названия, термины) цитатой не считаются.
     """
-    return [
-        q
-        for q in quotes
-        if not all(any(quote_in_text(part, e) for e in evidence) for part in _quote_parts(q))
-    ]
+    failures: list[str] = []
+    for quote in quotes:
+        if len(normalize_ws(quote)) >= 8 and not is_quote(quote):
+            continue
+        if not all(_part_found(part, evidence) for part in _quote_parts(quote)):
+            failures.append(quote)
+    return failures
 
 
 def final_answer_text(state: AgentState) -> str:
