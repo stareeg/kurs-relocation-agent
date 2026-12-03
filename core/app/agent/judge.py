@@ -36,7 +36,7 @@ from core.app.agent.budget import budget_from
 from core.app.agent.events import AgentEvent, RunObserver
 from core.app.agent.prompts import load_prompt
 from core.app.agent.state import AgentState, Observation, PlanStep, RunLimits, done_steps_summary
-from core.domains.opportunities.work_terms import quote_in_text
+from core.domains.opportunities.work_terms import normalize_ws, quote_in_text
 from core.platform.llm.openrouter_chat import _StructuredOutputRunnable
 
 Verdict = Literal["pass", "fail", "unverified"]
@@ -92,9 +92,31 @@ def extract_quotes(text: str) -> list[str]:
     return quotes
 
 
+ELLIPSIS_RE = re.compile(r"\s*(?:…|\.{2,})\s*")
+"""Пропуск внутри цитаты: модель склеивает две дословные части статьи через «…» или обрывает цитату
+«: …» (стенд, запуски 25 и 26 — итог трижды возвращался из-за одной такой цитаты)."""
+
+
+def _quote_parts(quote: str) -> list[str]:
+    """Куски цитаты между пропусками (от 8 знаков, как сама цитата); без пропусков — вся цитата.
+
+    Замыкающие знаки куска не важны: «…гражданства: …» и «…гражданства.» — одно и то же.
+    """
+    parts = [part.strip().rstrip(".,;:") for part in ELLIPSIS_RE.split(quote)]
+    parts = [part for part in parts if len(normalize_ws(part)) >= 8]
+    return parts or [quote]
+
+
 def quote_failures_of(quotes: list[str], evidence: list[str]) -> list[str]:
-    """Цитаты, которых нет в собранных материалах (подстрока, приём work_terms)."""
-    return [q for q in quotes if not any(quote_in_text(q, e) for e in evidence)]
+    """Цитаты, которых нет в собранных материалах (подстрока, приём work_terms).
+
+    Цитата с пропуском «…» верна, когда каждый её кусок находится в материалах дословно.
+    """
+    return [
+        q
+        for q in quotes
+        if not all(any(quote_in_text(part, e) for e in evidence) for part in _quote_parts(q))
+    ]
 
 
 def final_answer_text(state: AgentState) -> str:
