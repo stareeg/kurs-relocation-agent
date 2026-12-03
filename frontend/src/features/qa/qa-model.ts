@@ -1,12 +1,7 @@
-/**
- * Подписи и подсказки раздела «База знаний»: как назвать шаг трассы и источник кандидата,
- * какие вопросы предложить и какие версии сравнивать по умолчанию.
- */
 import type { QaRetrieved, QaTraceStep } from "@/api/qa"
 
 export const DEFAULT_ASSISTANT = "a3"
 
-/** «Сравнить версии»: модель без базы, поиск по словам, гибрид и самопроверка. */
 export const COMPARE_SET = ["b0", "a1", "a3", "a4"]
 
 export const EXAMPLE_QUESTIONS = [
@@ -34,6 +29,8 @@ const SOURCE_LABELS: Record<string, string> = {
   rerank: "реранк",
 }
 
+type PluralForms = readonly [one: string, few: string, many: string]
+
 export function stepLabel(step: QaTraceStep): string {
   return STEP_LABELS[step.step] ?? step.step
 }
@@ -42,10 +39,12 @@ export function sourceLabel(source: string): string {
   return SOURCE_LABELS[source] ?? source
 }
 
+export function pagesLabel(start: number, end: number): string {
+  return start === end ? `${start}` : `${start}–${end}`
+}
+
 export function fragmentAddress(hit: QaRetrieved): string {
-  const pages =
-    hit.page_start === hit.page_end ? `${hit.page_start}` : `${hit.page_start}–${hit.page_end}`
-  return `${hit.doc}, стр. ${pages}`
+  return `${hit.doc}, стр. ${pagesLabel(hit.page_start, hit.page_end)}`
 }
 
 export function assistantName(id: string, names: Record<string, string>): string {
@@ -56,4 +55,20 @@ export function formatLatency(ms: number): string {
   return ms >= 1000 ? `${(ms / 1000).toFixed(1)} с` : `${ms} мс`
 }
 
-export const TRACE_STEPS = Object.keys(STEP_LABELS)
+export function formatNumber(value: number): string {
+  return value.toLocaleString("ru-RU")
+}
+
+export function countLabel(count: number, forms: PluralForms): string {
+  const n = Math.abs(count) % 100
+  const last = n % 10
+  const form =
+    n > 10 && n < 20
+      ? forms[2]
+      : last === 1
+        ? forms[0]
+        : last >= 2 && last <= 4
+          ? forms[1]
+          : forms[2]
+  return `${formatNumber(count)} ${form}`
+}
