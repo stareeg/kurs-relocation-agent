@@ -8,7 +8,10 @@ export const COMPARE_SET = ["b0", "a1", "a3", "a4"]
 export const PIPELINE_CANDIDATES = 20
 /** Кандидатов набирает каждый поиск до срезки (DEFAULT_CANDIDATES в `search.py`). */
 
-const PIPELINE_SHAPES: Record<string, { mode: string; rerank: boolean; hyde: boolean; evaluate: boolean }> = {
+const PIPELINE_SHAPES: Record<
+  string,
+  { mode: string; rerank: boolean; hyde: boolean; evaluate: boolean }
+> = {
   b0: { mode: "none", rerank: false, hyde: false, evaluate: false },
   b1: { mode: "none", rerank: false, hyde: false, evaluate: false },
   a1: { mode: "bm25", rerank: false, hyde: false, evaluate: false },
@@ -18,71 +21,72 @@ const PIPELINE_SHAPES: Record<string, { mode: string; rerank: boolean; hyde: boo
   a5: { mode: "hybrid", rerank: true, hyde: true, evaluate: false },
 }
 
-export type PipelineStage = {
+/** Ступень воронки: ширина 1…100 — насколько широкая «полка» на схеме. */
+export type FunnelStep = {
   id: string
   label: string
-  rows?: readonly string[]
+  width: number
   count?: number
+  split?: readonly { label: string; count: number }[]
+  tone?: "neutral" | "end-good" | "end-warn" | "check"
 }
 
-export function pipelineOf(assistant: string, topCount: number, refused: boolean): PipelineStage[] {
+export function funnelOf(assistant: string, topCount: number, refused: boolean): FunnelStep[] {
   const shape = PIPELINE_SHAPES[assistant] ?? PIPELINE_SHAPES.a3
-  const stages: PipelineStage[] = [{ id: "question", label: "Вопрос" }]
-  if (shape.hyde) stages.push({ id: "hyde", label: "Гипотеза" })
-  if (shape.mode === "none") {
-    stages.push({ id: "model", label: "Модель без базы" })
-  } else if (shape.mode === "bm25") {
-    stages.push({ id: "search", label: "BM25", count: PIPELINE_CANDIDATES })
+  if (shape.mode === "none") return []
+
+  const steps: FunnelStep[] = []
+  if (shape.hyde) steps.push({ id: "hyde", label: "гипотеза", width: 92 })
+
+  if (shape.mode === "bm25") {
+    steps.push({ id: "search", label: "по словам", width: 100, count: PIPELINE_CANDIDATES })
   } else if (shape.mode === "dense") {
-    stages.push({ id: "search", label: "Эмбеддинги", count: PIPELINE_CANDIDATES })
+    steps.push({ id: "search", label: "по смыслу", width: 100, count: PIPELINE_CANDIDATES })
   } else {
-    stages.push({
+    steps.push({
       id: "search",
-      label: "Каналы",
-      rows: [`BM25 · ${PIPELINE_CANDIDATES}`, `эмбеддинги · ${PIPELINE_CANDIDATES}`],
+      label: "два поиска",
+      width: 100,
+      split: [
+        { label: "по словам", count: PIPELINE_CANDIDATES },
+        { label: "по смыслу", count: PIPELINE_CANDIDATES },
+      ],
     })
-    stages.push({ id: "rrf", label: "RRF", count: PIPELINE_CANDIDATES })
+    steps.push({ id: "rrf", label: "слияние", width: 72, count: PIPELINE_CANDIDATES })
   }
-  if (shape.rerank) stages.push({ id: "rerank", label: "Реранк" })
-  if (shape.evaluate) stages.push({ id: "evaluate", label: "Оценка" })
-  if (shape.mode !== "none") stages.push({ id: "top", label: "В промпт", count: topCount })
-  stages.push({ id: "answer", label: refused ? "Отказ" : "Ответ" })
-  return stages
+
+  if (shape.rerank) steps.push({ id: "rerank", label: "переранжир.", width: 48 })
+  if (shape.evaluate) steps.push({ id: "evaluate", label: "оценка", width: 40, tone: "check" })
+  steps.push({
+    id: "top",
+    label: "в ответ",
+    width: 28,
+    count: topCount,
+    tone: refused ? "end-warn" : "end-good",
+  })
+  return steps
 }
 
 export const EXAMPLE_QUESTIONS = [
-  "На какой срок иностранцу в Казахстане выдают разрешение на работу?",
-  "Какой налоговый режим есть у индивидуального предпринимателя в Узбекистане?",
-  "Какая ставка налога на доходы у ИП в Черногории?",
+  "Срок разрешения на работу в Казахстане?",
+  "Налоговый режим ИП в Узбекистане?",
+  "Ставка налога ИП в Черногории?",
 ] as const
 
 const STEP_LABELS: Record<string, string> = {
   search: "Поиск",
-  evaluate: "Оценка релевантности",
-  rewrite: "Переписывание запроса",
+  evaluate: "Оценка",
+  rewrite: "Перезапрос",
   refuse: "Отказ",
   self_check: "Проверка цитат",
   answer: "Ответ",
   citations: "Цитаты",
-  hyde: "Гипотетический ответ",
+  hyde: "Гипотеза",
   error: "Сбой",
 }
 
-const SOURCE_LABELS: Record<string, string> = {
-  bm25: "BM25",
-  dense: "эмбеддинги",
-  hybrid: "слияние RRF",
-  rerank: "реранк",
-}
-
-type PluralForms = readonly [one: string, few: string, many: string]
-
 export function stepLabel(step: QaTraceStep): string {
   return STEP_LABELS[step.step] ?? step.step
-}
-
-export function sourceLabel(source: string): string {
-  return SOURCE_LABELS[source] ?? source
 }
 
 export type StepTone = StatusTone | "neutral"
@@ -128,6 +132,8 @@ export function formatLatency(ms: number): string {
 export function formatNumber(value: number): string {
   return value.toLocaleString("ru-RU")
 }
+
+type PluralForms = readonly [one: string, few: string, many: string]
 
 export function countLabel(count: number, forms: PluralForms): string {
   const n = Math.abs(count) % 100

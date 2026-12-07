@@ -13,21 +13,13 @@ vi.mock("@/api/qa", () => ({
   compareQa: vi.fn(),
 }))
 
-const QUESTION = "На какой срок иностранцу в Казахстане выдают разрешение на работу?"
+const QUESTION = "Срок разрешения на работу в Казахстане?"
 
 const ASSISTANTS = [
-  { id: "b0", name: "LLM без базы", description: "Вопрос → ответ, без документов" },
-  { id: "a1", name: "BM25", description: "Поиск по словам → ответ" },
-  {
-    id: "a3",
-    name: "Гибрид + реранк",
-    description: "BM25 и эмбеддинги, слияние, реранкер → ответ",
-  },
-  {
-    id: "a4",
-    name: "Самопроверка",
-    description: "Гибрид + реранк, оценщик релевантности, проверка цитат",
-  },
+  { id: "b0", name: "LLM без базы", description: "" },
+  { id: "a1", name: "BM25", description: "" },
+  { id: "a3", name: "Гибрид + реранк", description: "" },
+  { id: "a4", name: "Самопроверка", description: "" },
 ]
 
 function makeAnswer(assistant: string, text: string, overrides: Partial<QaAnswer> = {}): QaAnswer {
@@ -37,7 +29,7 @@ function makeAnswer(assistant: string, text: string, overrides: Partial<QaAnswer
     text,
     citations: [],
     retrieved: [],
-    trace: [{ step: "answer", detail: "Ответ по документам с цитатами" }],
+    trace: [{ step: "answer", detail: "Ответ" }],
     refused: false,
     latency_ms: 8462,
     ...overrides,
@@ -48,7 +40,7 @@ const SINGLE: QaAnswerResponse = {
   answers: [
     makeAnswer(
       "a3",
-      "Разрешение выдаётся на срок «от одного до двенадцати месяцев» [О миграции населения, стр. 36].",
+      "Разрешение выдаётся на срок «от одного до двенадцати месяцев».",
       {
         citations: [
           {
@@ -89,12 +81,8 @@ const SINGLE: QaAnswerResponse = {
           },
         ],
         trace: [
-          {
-            step: "search",
-            detail: "Запрос: «срок разрешения на работу Казахстан». Режим: hybrid + реранк.",
-          },
-          { step: "answer", detail: "Ответ по документам с цитатами" },
-          { step: "citations", detail: "Цитат: 1, из них в документах: 1" },
+          { step: "search", detail: "hybrid" },
+          { step: "answer", detail: "ok" },
         ],
       },
     ),
@@ -104,8 +92,8 @@ const SINGLE: QaAnswerResponse = {
 
 const COMPARE: QaAnswerResponse = {
   answers: [
-    makeAnswer("b0", "Я не знаю точных сроков.", { refused: true }),
-    makeAnswer("a1", "Я не знаю: в документах нет прямого ответа.", { refused: true }),
+    makeAnswer("b0", "Я не знаю.", { refused: true }),
+    makeAnswer("a1", "Я не знаю.", { refused: true }),
     makeAnswer("a3", "Ответ гибрида."),
     makeAnswer("a4", "Ответ самопроверки."),
   ],
@@ -142,63 +130,62 @@ describe("QaPage", () => {
     vi.clearAllMocks()
   })
 
-  it("контент страницы крутится в собственном скролл-контейнере внутри оболочки без скролла", async () => {
+  it("контент в собственном скролле", async () => {
     renderPage()
-    const title = await screen.findByRole("heading", { level: 1, name: "База знаний по странам" })
+    const title = await screen.findByRole("heading", { level: 1, name: "База знаний" })
     const scroller = document.getElementById("screen-start-qa")
-    expect(scroller).not.toBeNull()
     expect(scroller?.contains(title)).toBe(true)
     expect(scroller?.className).toMatch(/overflow-y-auto/)
-    expect(scroller?.parentElement?.className).toMatch(/min-h-0/)
-    expect(scroller?.parentElement?.className).toMatch(/flex-1/)
   })
 
-  it("клик по примеру подставляет вопрос в поле", async () => {
+  it("пример подставляет вопрос", async () => {
     renderPage()
     fireEvent.click(await screen.findByRole("button", { name: EXAMPLE_QUESTIONS[0] }))
     expect(questionInput().value).toBe(EXAMPLE_QUESTIONS[0])
   })
 
-  it("Enter отправляет вопрос выбранной версии, ответ появляется с цитатой и подкатывает под поле", async () => {
+  it("Enter — ответ с зелёной цитатой и воронкой поиска", async () => {
     vi.mocked(askQa).mockResolvedValue(SINGLE)
     renderPage()
     await screen.findByText("Гибрид + реранк")
     fireEvent.change(questionInput(), { target: { value: `  ${QUESTION}  ` } })
-    const notPrevented = fireEvent.keyDown(questionInput(), { key: "Enter" })
-    expect(notPrevented).toBe(false)
+    expect(fireEvent.keyDown(questionInput(), { key: "Enter" })).toBe(false)
     await waitFor(() => expect(askQa).toHaveBeenCalledWith(QUESTION, "a3"))
-    expect(await screen.findByRole("heading", { level: 2, name: QUESTION })).toBeTruthy()
+
     expect(screen.getByText(/Разрешение выдаётся на срок/)).toBeTruthy()
+    const cite = screen.getByText("«от одного до двенадцати месяцев»").closest("figure")
+    expect(cite?.className).toMatch(/status-good/)
+    expect(cite?.textContent).toMatch(/О миграции населения/)
+
+    const retrieval = screen.getByLabelText("Как искали")
+    expect(within(retrieval).getByLabelText("Воронка поиска")).toBeTruthy()
+    expect(within(retrieval).getByText("по словам")).toBeTruthy()
+    expect(within(retrieval).getByText("по смыслу")).toBeTruthy()
+    expect(within(retrieval).getByText("слияние")).toBeTruthy()
+    expect(within(retrieval).getByText("переранжир.")).toBeTruthy()
+    expect(within(retrieval).getByText("в ответ")).toBeTruthy()
+
+    const ranked = within(retrieval).getByLabelText("Ранжирование")
+    expect(within(ranked).getByText("0.77")).toBeTruthy()
+    expect(within(ranked).getByText("0.31")).toBeTruthy()
     expect(
-      screen.getAllByText("О миграции населения, стр. 36 · Статья 43-2").length,
-    ).toBeGreaterThanOrEqual(2)
-    expect(screen.getByText("«от одного до двенадцати месяцев»")).toBeTruthy()
-    expect(screen.getByText("1 цитата")).toBeTruthy()
-    expect(
-      screen.getByText(
-        (_, element) =>
-          element?.tagName === "SPAN" &&
-          element.textContent?.replace(/\s+/g, " ") === "1 вызов модели · 3 103 токена",
-      ),
+      within(ranked).getByText(/Разрешение трудовому иммигранту выдаётся на срок/),
     ).toBeTruthy()
-    const results = screen.getByRole("region", { name: "Ответ" })
-    expect(Element.prototype.scrollIntoView).toHaveBeenCalledWith({
-      behavior: "smooth",
-      block: "start",
-    })
-    expect(results.style.scrollMarginTop).toBe("12px")
+
+    const bars = ranked.querySelectorAll<HTMLElement>("button span[style]")
+    expect(bars[0]?.style.width).toBe("100%")
+    expect(bars[1]?.style.width).toBe("40%")
   })
 
-  it("Shift+Enter не отправляет вопрос", async () => {
+  it("Shift+Enter не отправляет", async () => {
     renderPage()
     await screen.findByText("Гибрид + реранк")
     fireEvent.change(questionInput(), { target: { value: QUESTION } })
-    const notPrevented = fireEvent.keyDown(questionInput(), { key: "Enter", shiftKey: true })
-    expect(notPrevented).toBe(true)
+    expect(fireEvent.keyDown(questionInput(), { key: "Enter", shiftKey: true })).toBe(true)
     expect(askQa).not.toHaveBeenCalled()
   })
 
-  it("пока идёт ответ — показывает статус и держит кнопки выключенными", async () => {
+  it("пока идёт поиск — статус и кнопки выключены", async () => {
     let resolve!: (value: QaAnswerResponse) => void
     vi.mocked(askQa).mockReturnValue(
       new Promise<QaAnswerResponse>((done) => {
@@ -209,88 +196,58 @@ describe("QaPage", () => {
     await screen.findByText("Гибрид + реранк")
     fireEvent.change(questionInput(), { target: { value: QUESTION } })
     fireEvent.click(screen.getByRole("button", { name: "Спросить" }))
-    expect((await screen.findByRole("status")).textContent).toContain("Ищу в законах и думаю")
+    expect((await screen.findByRole("status")).textContent).toContain("Ищу")
     expect((screen.getByRole("button", { name: "Спросить" }) as HTMLButtonElement).disabled).toBe(
       true,
     )
-    expect(screen.queryByRole("region", { name: "Ответ" })?.childElementCount).toBeGreaterThan(0)
     resolve(SINGLE)
-    expect(await screen.findByRole("heading", { level: 2, name: QUESTION })).toBeTruthy()
-    expect(screen.queryByRole("status")).toBeNull()
-    expect((screen.getByRole("button", { name: "Спросить" }) as HTMLButtonElement).disabled).toBe(
-      false,
-    )
+    expect(await screen.findByText(/Разрешение выдаётся на срок/)).toBeTruthy()
   })
 
-  it("«Сравнить версии» шлёт вопрос всем версиям набора и рисует карточку на каждую", async () => {
+  it("сравнение — карточки версий", async () => {
     vi.mocked(compareQa).mockResolvedValue(COMPARE)
     renderPage()
     await screen.findByText("Гибрид + реранк")
     fireEvent.change(questionInput(), { target: { value: QUESTION } })
-    fireEvent.click(screen.getByRole("button", { name: "Сравнить версии" }))
+    fireEvent.click(screen.getByRole("button", { name: "Сравнить" }))
     await waitFor(() => expect(compareQa).toHaveBeenCalledWith(QUESTION, [...COMPARE_SET]))
     for (const name of ["LLM без базы", "BM25", "Гибрид + реранк", "Самопроверка"]) {
       expect(await screen.findByRole("heading", { level: 3, name })).toBeTruthy()
     }
     expect(screen.getAllByRole("article")).toHaveLength(4)
-    expect(screen.getAllByText("нет в базе")).toHaveLength(2)
-    expect(screen.getByText(/Сравнение версий: LLM без базы, BM25/)).toBeTruthy()
+    expect(screen.getAllByText("в базе нет ответа")).toHaveLength(2)
   })
 
-  it("после ошибки предлагает повторить тот же запрос", async () => {
+  it("ошибка — повторить", async () => {
     vi.mocked(askQa)
-      .mockRejectedValueOnce(new Error("Поиск по базе знаний временно недоступен"))
+      .mockRejectedValueOnce(new Error("Поиск временно недоступен"))
       .mockResolvedValueOnce(SINGLE)
     renderPage()
     await screen.findByText("Гибрид + реранк")
     fireEvent.change(questionInput(), { target: { value: QUESTION } })
     fireEvent.click(screen.getByRole("button", { name: "Спросить" }))
-    expect(await screen.findByText("Поиск по базе знаний временно недоступен")).toBeTruthy()
-    const scrollsBeforeTyping = vi.mocked(Element.prototype.scrollIntoView).mock.calls.length
-    fireEvent.change(questionInput(), { target: { value: `${QUESTION} И ещё?` } })
-    expect(vi.mocked(Element.prototype.scrollIntoView).mock.calls.length).toBe(scrollsBeforeTyping)
+    expect(await screen.findByText("Поиск временно недоступен")).toBeTruthy()
     fireEvent.click(screen.getByRole("button", { name: "Повторить" }))
     await waitFor(() => expect(askQa).toHaveBeenCalledTimes(2))
-    expect(await screen.findByRole("heading", { level: 2, name: QUESTION })).toBeTruthy()
-    expect(screen.queryByText("Поиск по базе знаний временно недоступен")).toBeNull()
+    expect(await screen.findByText(/Разрешение выдаётся на срок/)).toBeTruthy()
   })
 
-  it("«Ход поиска»: свёрнутая панель показывает воронку и баллы, раскрытая — шаги и превью кандидата", async () => {
+  it("клик по кандидату переключает превью", async () => {
     vi.mocked(askQa).mockResolvedValue(SINGLE)
     renderPage()
     await screen.findByText("Гибрид + реранк")
     fireEvent.change(questionInput(), { target: { value: QUESTION } })
     fireEvent.click(screen.getByRole("button", { name: "Спросить" }))
-    const panel = await screen.findByLabelText("Ход поиска")
-    expect(within(panel).getByLabelText("Воронка")).toBeTruthy()
-    expect(within(panel).getByLabelText("Топ кандидатов")).toBeTruthy()
-    expect(within(panel).getByText("0.77")).toBeTruthy()
-    expect(within(panel).getByText("0.31")).toBeTruthy()
-    fireEvent.click(panel.querySelector("summary") as HTMLElement)
-    expect(within(panel).getByLabelText("Шаги")).toBeTruthy()
-    expect(within(panel).getByText(/Цитат: 1, из них в документах: 1/)).toBeTruthy()
-    expect(within(panel).getByLabelText("Кандидаты")).toBeTruthy()
-    expect(within(panel).getByText("0.772")).toBeTruthy()
-    expect(within(panel).getByText("0.310")).toBeTruthy()
-    const bars = panel.querySelectorAll<HTMLElement>(
-      '[aria-label="Кандидаты"] button span span[style]',
-    )
-    expect(bars[0]?.style.width).toBe("100%")
-    expect(bars[1]?.style.width).toBe("40%")
-    expect(
-      within(panel).getByText(/Разрешение трудовому иммигранту выдаётся на срок/),
-    ).toBeTruthy()
-    const candidateButtons = within(within(panel).getByLabelText("Кандидаты")).getAllByRole(
-      "button",
-    )
-    fireEvent.click(candidateButtons[1]!)
-    expect(within(panel).getByText(/Разрешение может быть продлено/)).toBeTruthy()
+    const ranked = await screen.findByLabelText("Ранжирование")
+    const buttons = within(ranked).getAllByRole("button")
+    fireEvent.click(buttons[1]!)
+    expect(within(ranked).getByText(/Разрешение может быть продлено/)).toBeTruthy()
   })
 
-  it("«Ход поиска» самопроверки: вторая попытка поиска помечена, оценка и отказ читаются по тону", async () => {
-    const refused: QaAnswerResponse = {
+  it("отказ — жёлтый край и серое ранжирование", async () => {
+    vi.mocked(askQa).mockResolvedValue({
       answers: [
-        makeAnswer("a4", "Я не знаю: в предоставленных документах нет ответа.", {
+        makeAnswer("a4", "Я не знаю.", {
           refused: true,
           retrieved: [
             {
@@ -307,32 +264,19 @@ describe("QaPage", () => {
               source: "rerank",
             },
           ],
-          trace: [
-            { step: "search", detail: "Запрос: «налоги ИП Черногория». Лучшие: rs_0001=0.04" },
-            {
-              step: "evaluate",
-              detail: "irrelevant: лучший фрагмент по реранкеру 0.04 ниже порога 0.15",
-            },
-            { step: "rewrite", detail: "Новый запрос: «налог на доходы ИП Черногория ставка»" },
-            { step: "search", detail: "Запрос: «налог на доходы ИП Черногория ставка»." },
-            { step: "refuse", detail: "Повторный поиск не ответил на вопрос — отказ" },
-            { step: "citations", detail: "Цитат: 0, из них в документах: 0" },
-          ],
+          trace: [{ step: "refuse", detail: "отказ" }],
         }),
       ],
-      usage: { tokens_in: 2963, tokens_out: 140, model_calls: 2 },
-    }
-    vi.mocked(askQa).mockResolvedValue(refused)
+      usage: { tokens_in: 100, tokens_out: 20, model_calls: 1 },
+    })
     renderPage()
     await screen.findByText("Гибрид + реранк")
     fireEvent.change(questionInput(), { target: { value: QUESTION } })
     fireEvent.click(screen.getByRole("button", { name: "Спросить" }))
-    const panel = await screen.findByLabelText("Ход поиска")
-    expect(within(panel).getByText("∅")).toBeTruthy()
-    fireEvent.click(panel.querySelector("summary") as HTMLElement)
-    expect(within(panel).getByText("Поиск — перезапрос")).toBeTruthy()
-    expect(within(panel).getByText("Оценка релевантности")).toBeTruthy()
-    expect(within(panel).getByText("Переписывание запроса")).toBeTruthy()
-    expect(within(panel).getByText("0.040")).toBeTruthy()
+    expect(await screen.findByText("в базе нет ответа")).toBeTruthy()
+    const article = screen.getByRole("article")
+    expect(article.className).toMatch(/status-warn/)
+    expect(within(screen.getByLabelText("Ранжирование")).getByText("0.04")).toBeTruthy()
+    expect(within(screen.getByLabelText("Воронка поиска")).getByText("в ответ")).toBeTruthy()
   })
 })

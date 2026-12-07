@@ -1,18 +1,9 @@
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react"
 import { Link } from "react-router-dom"
-import {
-  BookOpen,
-  Check,
-  CircleAlert,
-  GitCompareArrows,
-  Loader2,
-  MessageSquare,
-  Search,
-  TriangleAlert,
-} from "lucide-react"
+import { CircleAlert, GitCompareArrows, Loader2, MessageSquare, Search } from "lucide-react"
 import { MarkdownView } from "@/components/markdown-view"
 import { Button } from "@/components/ui/button"
-import { EmptyState, ErrorState } from "@/components/ui/empty-state"
+import { ErrorState } from "@/components/ui/empty-state"
 import {
   Select,
   SelectContent,
@@ -21,7 +12,6 @@ import {
   SelectValue,
 } from "@/components/ui/select"
 import { Skeleton, SkeletonRow } from "@/components/ui/skeleton"
-import { StatusChip, type StatusTone } from "@/components/ui/status-chip"
 import { Textarea } from "@/components/ui/textarea"
 import { cn } from "@/lib/utils"
 import type { QaAnswer, QaAssistant, QaCitation } from "@/api/qa"
@@ -30,7 +20,6 @@ import {
   DEFAULT_ASSISTANT,
   EXAMPLE_QUESTIONS,
   assistantName,
-  countLabel,
   formatLatency,
   pagesLabel,
 } from "@/features/qa/qa-model"
@@ -41,8 +30,12 @@ const FALLBACK_ASSISTANTS: QaAssistant[] = [
   { id: DEFAULT_ASSISTANT, name: DEFAULT_ASSISTANT, description: "" },
 ]
 
-const EXAMPLE_CLASS =
-  "rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-left text-xs text-slate-600 transition-colors hover:border-slate-300 hover:bg-slate-100 hover:text-slate-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:rounded-full"
+const EDGE = {
+  good: "border-l-status-good-dot",
+  warn: "border-l-status-warn-dot",
+  bad: "border-l-status-bad-dot",
+  mute: "border-l-slate-200",
+} as const
 
 function isWideScreen(): boolean {
   return typeof window.matchMedia === "function" && window.matchMedia("(min-width: 1024px)").matches
@@ -62,7 +55,6 @@ export function QaPage() {
     () => Object.fromEntries(assistants.map((item) => [item.id, item.name])),
     [assistants],
   )
-  const description = assistants.find((item) => item.id === assistant)?.description ?? ""
   const trimmedQuestion = question.trim()
   const ready = trimmedQuestion.length >= 2 && !busy
 
@@ -81,11 +73,6 @@ export function QaPage() {
     }
   }
 
-  function pickExample(example: string) {
-    setQuestion(example)
-    textareaRef.current?.focus()
-  }
-
   useEffect(() => {
     if (!busy && !result && !error) return
     const results = resultsRef.current
@@ -101,19 +88,18 @@ export function QaPage() {
         id="screen-start-qa"
         className="min-w-0 flex-1 overflow-y-auto overflow-x-hidden overscroll-contain"
       >
-        <div className="mx-auto flex w-full max-w-6xl flex-col gap-4 p-4 sm:p-6">
-          <header className="flex flex-wrap items-start justify-between gap-3">
-            <div className="min-w-0 flex-1 basis-80 space-y-1">
-              <h1 className="text-xl font-semibold text-slate-900">База знаний по странам</h1>
-              <p className="max-w-2xl text-sm leading-relaxed text-slate-500">
-                Визы и ВНЖ, налоги ИП и B2B, банки, разрешения на работу — ответ с цитатой из закона
-                или «не знаю».
-              </p>
-            </div>
-            <Button asChild variant="outline" size="sm">
-              <Link to="/chat" title="План, инструменты и судья — в разделе «Агент»">
+        <div
+          className={cn(
+            "mx-auto flex w-full flex-col gap-5 p-4 sm:p-6",
+            mode === "compare" ? "max-w-6xl" : "max-w-3xl",
+          )}
+        >
+          <header className="flex items-center justify-between gap-3">
+            <h1 className="text-xl font-semibold text-slate-900">База знаний</h1>
+            <Button asChild variant="ghost" size="sm">
+              <Link to="/chat">
                 <MessageSquare />
-                Спросить агента
+                Агент
               </Link>
             </Button>
           </header>
@@ -122,33 +108,30 @@ export function QaPage() {
             ref={composerRef}
             className="lg:sticky lg:top-0 lg:z-10 lg:-mx-2 lg:rounded-2xl lg:bg-slate-50 lg:p-2"
           >
-            <section className="flex flex-col gap-3 rounded-xl border border-slate-200 bg-white p-3 shadow-sm">
+            <section className="flex flex-col gap-2 rounded-xl border border-slate-200 bg-white p-3 shadow-sm">
               <Textarea
                 ref={textareaRef}
                 value={question}
                 onChange={(event) => setQuestion(event.target.value)}
                 onKeyDown={onKeyDown}
-                placeholder="Вопрос по правилам страны: виза, налог, разрешение на работу, банк…"
+                placeholder="Вопрос по визе, налогу, разрешению…"
                 rows={2}
-                maxHeight={160}
+                maxHeight={140}
                 aria-label="Вопрос"
               />
               <div className="flex flex-wrap items-center gap-2">
-                <div className="flex items-center gap-1.5">
-                  <span className="text-xs text-slate-500">Версия</span>
-                  <Select value={assistant} onValueChange={setAssistant} disabled={busy}>
-                    <SelectTrigger aria-label="Версия ассистента">
-                      <SelectValue />
-                    </SelectTrigger>
-                    <SelectContent>
-                      {assistants.map((item) => (
-                        <SelectItem key={item.id} value={item.id}>
-                          {item.name}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                </div>
+                <Select value={assistant} onValueChange={setAssistant} disabled={busy}>
+                  <SelectTrigger aria-label="Версия ассистента">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {assistants.map((item) => (
+                      <SelectItem key={item.id} value={item.id}>
+                        {item.name}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
                 <div className="ml-auto flex items-center gap-2">
                   <Button size="sm" onClick={submit} disabled={!ready}>
                     <Search />
@@ -159,35 +142,33 @@ export function QaPage() {
                     variant="outline"
                     disabled={!ready}
                     onClick={submitCompare}
-                    title={`Тот же вопрос ${countLabel(COMPARE_SET.length, ["версии", "версиям", "версиям"])} сразу — видно, где кончаются документы и начинается выдумка`}
+                    aria-label="Сравнить"
+                    title="Сравнить версии"
                   >
                     <GitCompareArrows />
-                    Сравнить версии
                   </Button>
                 </div>
-              </div>
-              <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 text-xs text-slate-500">
-                <p className="min-w-0">{description}</p>
-                <p className="shrink-0 max-sm:hidden">
-                  Enter — спросить · Shift + Enter — новая строка
-                </p>
               </div>
             </section>
           </div>
 
-          <div className="flex flex-wrap items-center gap-1.5">
-            <span className="mr-0.5 text-xs text-slate-500">Примеры</span>
-            {EXAMPLE_QUESTIONS.map((example) => (
-              <button
-                key={example}
-                type="button"
-                onClick={() => pickExample(example)}
-                className={EXAMPLE_CLASS}
-              >
-                {example}
-              </button>
-            ))}
-          </div>
+          {!result && !busy ? (
+            <div className="flex flex-col gap-1.5">
+              {EXAMPLE_QUESTIONS.map((example) => (
+                <button
+                  key={example}
+                  type="button"
+                  onClick={() => {
+                    setQuestion(example)
+                    textareaRef.current?.focus()
+                  }}
+                  className="rounded-lg px-2 py-1.5 text-left text-sm text-slate-500 transition-colors hover:bg-slate-100 hover:text-slate-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                >
+                  {example}
+                </button>
+              ))}
+            </div>
+          ) : null}
 
           <section
             ref={resultsRef}
@@ -206,53 +187,21 @@ export function QaPage() {
               />
             ) : null}
             {!busy && result ? (
-              <>
-                <div className="flex flex-col gap-1">
-                  <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
-                    <h2 className="min-w-0 flex-1 basis-80 text-base font-medium leading-snug text-slate-900">
-                      {result.answers[0]?.question}
-                    </h2>
-                    <span className="shrink-0 text-xs tabular-nums text-slate-400">
-                      {countLabel(result.usage.model_calls, ["вызов", "вызова", "вызовов"])} модели
-                      ·{" "}
-                      {countLabel(result.usage.tokens_in + result.usage.tokens_out, [
-                        "токен",
-                        "токена",
-                        "токенов",
-                      ])}
-                    </span>
-                  </div>
-                  {mode === "compare" ? (
-                    <p className="text-xs leading-relaxed text-slate-500">
-                      Сравнение версий:{" "}
-                      {result.answers.map((a) => assistantName(a.assistant, names)).join(", ")}
-                    </p>
-                  ) : null}
-                </div>
-                <div
-                  className={cn("grid gap-4", mode === "compare" && "items-start xl:grid-cols-2")}
-                >
-                  {result.answers.map((answer) => (
-                    <AnswerCard
-                      key={`${resultId}-${answer.assistant}`}
-                      answer={answer}
-                      name={assistantName(answer.assistant, names)}
-                    />
-                  ))}
-                </div>
-              </>
+              <div
+                className={cn("grid gap-3", mode === "compare" && "items-start xl:grid-cols-2")}
+              >
+                {result.answers.map((answer) => (
+                  <AnswerCard
+                    key={`${resultId}-${answer.assistant}`}
+                    answer={answer}
+                    name={assistantName(answer.assistant, names)}
+                    showName={mode === "compare" || result.answers.length > 1}
+                  />
+                ))}
+              </div>
             ) : null}
           </section>
 
-          {!busy && !result && !error ? (
-            <div className="flex min-h-72 flex-col">
-              <EmptyState
-                icon={BookOpen}
-                title="Задайте вопрос"
-                note="Ответ придёт с цитатами, страницами закона и схемой поиска."
-              />
-            </div>
-          ) : null}
         </div>
       </div>
     </div>
@@ -262,21 +211,19 @@ export function QaPage() {
 function LoadingCards({ count }: { count: number }) {
   return (
     <div role="status" aria-live="polite" className="flex flex-col gap-3">
-      <div className="flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm text-slate-600 shadow-sm">
+      <div className="flex items-center gap-2 text-sm text-slate-500">
         <Loader2 className="size-4 shrink-0 animate-spin" strokeWidth={2} />
-        {count > 1
-          ? `Спрашиваю ${countLabel(count, ["версию", "версии", "версий"])} — обычно до минуты…`
-          : "Ищу в законах и думаю — обычно 10–40 секунд…"}
+        {count > 1 ? "Сравниваю…" : "Ищу…"}
       </div>
-      <div aria-hidden className={cn("grid gap-4", count > 1 && "xl:grid-cols-2")}>
+      <div aria-hidden className={cn("grid gap-3", count > 1 && "xl:grid-cols-2")}>
         {Array.from({ length: count }, (_, index) => (
           <div
             key={index}
-            className="flex flex-col gap-3 rounded-xl border border-slate-200 bg-white p-4 shadow-sm"
+            className="flex flex-col gap-3 rounded-xl border border-slate-200 border-l-4 border-l-slate-200 bg-white p-4"
           >
-            <Skeleton className="h-5 w-40" />
-            <SkeletonRow lines={4} />
-            <Skeleton className="h-14 w-full" />
+            <SkeletonRow lines={3} />
+            <Skeleton className="mx-auto h-7 w-3/4" />
+            <Skeleton className="mx-auto h-7 w-1/2" />
           </div>
         ))}
       </div>
@@ -284,80 +231,77 @@ function LoadingCards({ count }: { count: number }) {
   )
 }
 
-function verdictOf(
-  refused: boolean,
-  found: number,
-  missing: number,
-): {
-  label: string
-  tone: StatusTone
-} {
-  if (refused) return { label: "нет в базе", tone: "warn" }
-  if (found > 0)
-    return {
-      label: countLabel(found, ["цитата", "цитаты", "цитат"]),
-      tone: missing === 0 ? "good" : "bad",
-    }
-  return { label: "без цитат", tone: "bad" }
-}
+function AnswerCard({
+  answer,
+  name,
+  showName,
+}: {
+  answer: QaAnswer
+  name: string
+  showName: boolean
+}) {
+  const found = answer.citations.filter((c) => c.found)
+  const edge = answer.refused ? "warn" : found.length ? "good" : answer.citations.length ? "bad" : "mute"
+  const primary = found[0] ?? answer.citations[0]
 
-function AnswerCard({ answer, name }: { answer: QaAnswer; name: string }) {
-  const found = answer.citations.filter((citation) => citation.found).length
-  const verdict = verdictOf(answer.refused, found, answer.citations.length - found)
   return (
-    <article className="motion-rise flex min-w-0 flex-col gap-3 rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
-      <header className="flex flex-wrap items-center gap-2">
-        <h3 className="text-sm font-semibold text-slate-900">{name}</h3>
-        <StatusChip tone={verdict.tone}>{verdict.label}</StatusChip>
-        <span className="ml-auto shrink-0 text-xs tabular-nums text-slate-400">
-          {formatLatency(answer.latency_ms)}
-        </span>
-      </header>
-      <MarkdownView markdown={answer.text} chat />
-      {answer.citations.length ? (
-        <div className="flex flex-col gap-2 border-t border-slate-100 pt-3">
-          <ul className="flex flex-col gap-2">
-            {answer.citations.map((citation, index) => (
-              <CitationLine key={`${citation.quote}-${index}`} citation={citation} />
-            ))}
-          </ul>
-        </div>
+    <article
+      className={cn(
+        "motion-rise flex min-w-0 flex-col gap-4 rounded-xl border border-slate-200 border-l-4 bg-white p-4 shadow-sm",
+        EDGE[edge],
+      )}
+    >
+      {(showName || answer.latency_ms > 0) && (
+        <header className="flex items-baseline justify-between gap-2">
+          {showName ? <h3 className="text-sm font-semibold text-slate-900">{name}</h3> : <span />}
+          <span className="text-xs tabular-nums text-slate-400">{formatLatency(answer.latency_ms)}</span>
+        </header>
+      )}
+
+      <div className="text-[15px] leading-relaxed text-slate-900">
+        <MarkdownView markdown={answer.text} chat />
+      </div>
+
+      {answer.refused && !primary ? (
+        <p className="rounded-lg bg-status-warn-soft px-3 py-2 text-sm text-status-warn-fg">
+          в базе нет ответа
+        </p>
       ) : null}
-      {answer.trace.length ? <TracePanel answer={answer} /> : null}
+
+      {primary ? <CitationFocus citation={primary} /> : null}
+
+      {answer.retrieved.length || answer.assistant.startsWith("a") ? (
+        <TracePanel answer={answer} />
+      ) : null}
     </article>
   )
 }
 
-function CitationLine({ citation }: { citation: QaCitation }) {
+function CitationFocus({ citation }: { citation: QaCitation }) {
   return (
-    <li
+    <figure
       className={cn(
-        "flex gap-2.5 rounded-lg border px-3 py-2 text-xs",
-        citation.found
-          ? "border-slate-200 bg-slate-50/70"
-          : "border-status-bad-line bg-status-bad-soft",
+        "rounded-lg px-3 py-2.5",
+        citation.found ? "bg-status-good-soft" : "bg-status-bad-soft",
       )}
     >
-      <span
-        className={cn("mt-0.5 shrink-0", citation.found ? "text-slate-400" : "text-status-bad-fg")}
-      >
-        {citation.found ? (
-          <Check className="size-3.5" strokeWidth={2.5} />
-        ) : (
-          <TriangleAlert className="size-3.5" strokeWidth={2} />
+      <blockquote
+        className={cn(
+          "text-sm leading-relaxed",
+          citation.found ? "text-slate-800" : "text-status-bad-fg",
         )}
-      </span>
-      <span className="flex min-w-0 flex-col gap-0.5">
-        <span className="font-medium break-words text-slate-700">
-          {citation.doc}, стр. {pagesLabel(citation.page_start, citation.page_end)}
-          {citation.title ? ` · ${citation.title}` : ""}
-        </span>
-        <span className="break-words leading-relaxed text-slate-600">«{citation.quote}»</span>
-        {!citation.found ? (
-          <span className="font-medium text-status-bad-fg">нет в документах</span>
-        ) : null}
-      </span>
-    </li>
+      >
+        «{citation.quote}»
+      </blockquote>
+      <figcaption
+        className={cn(
+          "mt-1 text-xs",
+          citation.found ? "text-status-good-fg" : "text-status-bad-fg",
+        )}
+      >
+        {citation.doc}, стр. {pagesLabel(citation.page_start, citation.page_end)}
+        {citation.title ? ` · ${citation.title}` : ""}
+      </figcaption>
+    </figure>
   )
 }
-
