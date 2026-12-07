@@ -23,9 +23,11 @@ from __future__ import annotations
 
 import inspect
 import logging
+import secrets
 import time
 import uuid
 from dataclasses import dataclass, field, replace
+from datetime import UTC, datetime, timedelta
 from typing import Any, Literal
 
 from langchain_core.language_models import BaseChatModel
@@ -253,6 +255,21 @@ def _emit_judge(
 # Вакансию и само действие правкой не подменить — это уже другое решение, его принимает агент.
 EDITABLE_PARAMS: dict[str, frozenset[str]] = {"queue_application": frozenset({"cover_note"})}
 
+# Срок карточки подтверждения (лекция 5: confirm сверяет номер и срок). Короткий,
+# чтобы старая вкладка не подтверждала действие, которое агент уже переспросил.
+ACTION_CARD_TTL = timedelta(minutes=30)
+
+
+def _confirmation_card(pending: dict[str, Any], state: AgentState) -> dict[str, Any]:
+    """Карточка паузы. Номер и срок ставит код: модель их не придумывает и не подменяет."""
+    return {
+        "action_id": "a_" + secrets.token_hex(4),
+        "expires_at": (datetime.now(UTC) + ACTION_CARD_TTL).isoformat(),
+        "action": str(pending.get("action", "")),
+        "params": pending.get("params") or {},
+        "step_id": str(pending.get("step_id") or state.get("current_step_id") or ""),
+    }
+
 
 def apply_edits(
     action: str, params: dict[str, Any], edits: Any
@@ -317,14 +334,11 @@ def confirm_node(base_context: ToolContext, observer: RunObserver | None, *, pau
             return {}
         step_id = str(pending.get("step_id") or state.get("current_step_id") or "s?")
         index = int(pending.get("index") or state.get("steps_taken") or 1)
-        action = str(pending.get("action", ""))
-        card = {
-            "action": action,
-            "params": pending.get("params") or {},
-            "step_id": str(pending.get("step_id") or state.get("current_step_id") or ""),
-        }
+        card = _confirmation_card(pending, state)
+        action = str(card["action"])
         if auto:
-            decision: Any = {"approved": True}
+            # Тот же номер, что на карточке события: идемпотентность вызова привязана к нему.
+            decision: Any = {"approved": True, "action_id": card["action_id"]}
             if observer is not None:
                 observer.emit(
                     AgentEvent(
@@ -345,7 +359,9 @@ def confirm_node(base_context: ToolContext, observer: RunObserver | None, *, pau
             # Человек сказал «да» (или включён автоподтверждатель): выполнить действие с
             # автоподтверждением. Тот же ToolContext → общие submissions, идемпотентность
             # дублей сохраняется.
-            call = ToolCall(id=f"{action}-approval-{index}", name=action, arguments=params)
+            # Номер карточки — ключ вызова: повтор того же «да» не создаёт второе намерение.
+            confirmed_id = str(decision.get("action_id") or index)
+            call = ToolCall(id=f"{action}-approval-{confirmed_id}", name=action, arguments=params)
             ctx = replace(base_context, confirm=lambda _card: True)
             result, error, _ = await execute_tool(call, ctx)
             who = (
@@ -787,6 +803,7 @@ __all__ = [
     "build_agent_graph",
     "cancelled_answer",
     "check_node",
+    "ACTION_CARD_TTL",
     "EDITABLE_PARAMS",
     "apply_edits",
     "confirm_node",

@@ -18,7 +18,8 @@ from langgraph.checkpoint.memory import MemorySaver
 
 from core.app.agent.contracts import ToolContext
 from core.app.agent.graph import AgentDeps
-from core.app.agent.runs import AgentRunsManager, InvalidInput, NotFound
+from core.app.agent.runs import STALE_CARD_MESSAGE, AgentRunsManager, InvalidInput, NotFound
+from core.kernel.errors import StaleCard
 from core.app.agent.tools import TOOLS, ensure_tools_registered
 from core.platform.repo.agent_runs import AgentEventRecord, AgentRunRecord
 from tests.fakes import FakeDemoDb, ScriptedChatModel
@@ -66,6 +67,8 @@ class InMemoryRunsStore:
         answer: str | None = None,
         error: str | None = None,
         usage: dict[str, Any] | None = None,
+        pending_card: dict[str, Any] | None = None,
+        touch_pending_card: bool = False,
     ) -> AgentRunRecord | None:
         record = self.runs.get(run_id)
         if record is None or record.account_id != account_id:
@@ -80,6 +83,8 @@ class InMemoryRunsStore:
         ):
             if value is not None:
                 updates[name] = value
+        if touch_pending_card:
+            updates["pending_card"] = dict(pending_card) if pending_card else None
         self.runs[run_id] = record = replace(record, **updates)
         return record
 
@@ -163,6 +168,14 @@ async def _settle(
     return await manager.wait_settled(run_id=run_id, account_id=1, terminal=terminal)
 
 
+async def _action_id(store: InMemoryRunsStore, run_id: int) -> str:
+    record = await store.get_run(run_id, account_id=1)
+    assert record is not None and record.pending_card, "карточка паузы должна лежать в строке запуска"
+    action_id = str(record.pending_card.get("action_id") or "")
+    assert action_id.startswith("a_")
+    return action_id
+
+
 async def test_run_completes_without_action():
     """Цель без действий: задача живёт в фоне, стор получает done и события."""
     store = InMemoryRunsStore()
@@ -194,10 +207,17 @@ async def test_interrupt_then_approve_executes_action():
     assert waiting.status == "waiting_approval"
     card_events = [e for e in store.events if e.type == "needs_confirmation"]
     assert card_events and card_events[-1].run_id == record.id
-    assert card_events[-1].payload["card"]["action"] == "queue_application"
+    card = card_events[-1].payload["card"]
+    assert card["action"] == "queue_application"
+    assert card["action_id"].startswith("a_")
+    assert card["expires_at"]
+    assert waiting is not None and waiting.pending_card is not None
+    assert waiting.pending_card["action_id"] == card["action_id"]
     assert db.executed == []
 
-    await manager.approve(run_id=record.id, account_id=1, approved=True)
+    await manager.approve(
+        run_id=record.id, account_id=1, approved=True, action_id=card["action_id"]
+    )
     final = await _settle(manager, record.id, terminal=True)
     assert final.status == "done"
     writes = [sql for sql, _ in db.executed]
@@ -215,10 +235,11 @@ async def test_pause_survives_restart_and_resumes():
     record = await first.start_run(account_id=1, goal=GOAL)
     waiting = await _settle(first, record.id)
     assert waiting.status == "waiting_approval"
+    action_id = await _action_id(store, record.id)
 
     # «Рестарт»: первый менеджер исчез вместе с процессом; стор и чекпойнтер остались.
     second = AgentRunsManager(store, deps_factory=_deps_factory(db), checkpointer=saver)
-    await second.approve(run_id=record.id, account_id=1, approved=True)
+    await second.approve(run_id=record.id, account_id=1, approved=True, action_id=action_id)
     final = await _settle(second, record.id, terminal=True)
     assert final.status == "done"
     writes = [sql for sql, _ in db.executed]
@@ -233,7 +254,12 @@ async def test_rejection_does_not_touch_db():
     waiting = await _settle(manager, record.id)
     assert waiting.status == "waiting_approval"
 
-    await manager.approve(run_id=record.id, account_id=1, approved=False)
+    await manager.approve(
+        run_id=record.id,
+        account_id=1,
+        approved=False,
+        action_id=await _action_id(store, record.id),
+    )
     final = await _settle(manager, record.id, terminal=True)
     assert final.status == "done"
     assert db.executed == []
@@ -249,9 +275,9 @@ async def test_approval_of_finished_run_is_rejected():
     await _settle(manager, record.id)
 
     with pytest.raises(InvalidInput):
-        await manager.approve(run_id=record.id, account_id=1, approved=True)
+        await manager.approve(run_id=record.id, account_id=1, approved=True, action_id="a_ignored")
     with pytest.raises(NotFound):
-        await manager.approve(run_id=999, account_id=1, approved=True)
+        await manager.approve(run_id=999, account_id=1, approved=True, action_id="a_ignored")
 
 
 async def test_approve_with_edit_records_edited_fields():
@@ -262,14 +288,92 @@ async def test_approve_with_edit_records_edited_fields():
     record = await manager.start_run(account_id=1, goal=GOAL)
     await _settle(manager, record.id)
     edited = "Здравствуйте! Текст поправлен человеком перед отправкой, без выдуманных фактов."
+    action_id = await _action_id(store, record.id)
     await manager.approve(
-        run_id=record.id, account_id=1, approved=True, edits={"cover_note": edited}
+        run_id=record.id,
+        account_id=1,
+        approved=True,
+        action_id=action_id,
+        edits={"cover_note": edited},
     )
     final = await _settle(manager, record.id, terminal=True)
     assert final.status == "done"
     resolved = [e for e in store.events if e.type == "confirmation_resolved"]
-    assert resolved[-1].payload == {"approved": True, "edited": ["cover_note"]}
+    assert resolved[-1].payload == {
+        "approved": True,
+        "edited": ["cover_note"],
+        "action_id": action_id,
+    }
     assert any(edited in str(args) for _, args in db.executed)
+
+
+async def test_wrong_action_id_does_not_execute_and_keeps_card():
+    """Чужой номер: действие не выполнено, верный номер той же карточки всё ещё проходит."""
+    db = FakeDemoDb()
+    store = InMemoryRunsStore()
+    manager = AgentRunsManager(store, deps_factory=_deps_factory(db), checkpointer=MemorySaver())
+    record = await manager.start_run(account_id=1, goal=GOAL)
+    await _settle(manager, record.id)
+    real = await _action_id(store, record.id)
+
+    with pytest.raises(StaleCard, match="устарела"):
+        await manager.approve(run_id=record.id, account_id=1, approved=True, action_id="a_other")
+    assert db.executed == []
+    still = await store.get_run(record.id, account_id=1)
+    assert still is not None and still.status == "waiting_approval"
+    assert still.pending_card is not None and still.pending_card["action_id"] == real
+
+    await manager.approve(run_id=record.id, account_id=1, approved=True, action_id=real)
+    final = await _settle(manager, record.id, terminal=True)
+    assert final is not None and final.status == "done"
+    assert sum("auto_apply_queue_overrides" in sql for sql, _ in db.executed) == 1
+
+
+async def test_expired_card_does_not_execute():
+    """Срок карточки вышел: тот же номер не выполняет действие."""
+    db = FakeDemoDb()
+    store = InMemoryRunsStore()
+    manager = AgentRunsManager(store, deps_factory=_deps_factory(db), checkpointer=MemorySaver())
+    record = await manager.start_run(account_id=1, goal=GOAL)
+    await _settle(manager, record.id)
+    action_id = await _action_id(store, record.id)
+    saved = store.runs[record.id]
+    assert saved.pending_card is not None
+    store.runs[record.id] = replace(
+        saved,
+        pending_card={**saved.pending_card, "expires_at": "2000-01-01T00:00:00+00:00"},
+    )
+
+    with pytest.raises(StaleCard, match="устарела или срок"):
+        await manager.approve(run_id=record.id, account_id=1, approved=True, action_id=action_id)
+    assert db.executed == []
+    still = await store.get_run(record.id, account_id=1)
+    assert still is not None and still.status == "waiting_approval"
+
+
+async def test_repeat_approve_executes_once():
+    """Два «да» по одной карточке: в очередь попадает одно решение, отклик один."""
+    db = FakeDemoDb()
+    store = InMemoryRunsStore()
+    manager = AgentRunsManager(store, deps_factory=_deps_factory(db), checkpointer=MemorySaver())
+    record = await manager.start_run(account_id=1, goal=GOAL)
+    await _settle(manager, record.id)
+    action_id = await _action_id(store, record.id)
+
+    first, second = await asyncio.gather(
+        manager.approve(run_id=record.id, account_id=1, approved=True, action_id=action_id),
+        manager.approve(run_id=record.id, account_id=1, approved=True, action_id=action_id),
+        return_exceptions=True,
+    )
+    outcomes = (first, second)
+    assert sum(not isinstance(item, Exception) for item in outcomes) == 1
+    errors = [item for item in outcomes if isinstance(item, Exception)]
+    assert len(errors) == 1 and isinstance(errors[0], InvalidInput)
+    assert STALE_CARD_MESSAGE in str(errors[0])
+
+    final = await _settle(manager, record.id, terminal=True)
+    assert final is not None and final.status == "done"
+    assert sum("auto_apply_queue_overrides" in sql for sql, _ in db.executed) == 1
 
 
 async def test_auto_confirm_run_never_waits():
@@ -349,7 +453,7 @@ async def test_cancel_waiting_run_does_not_execute_action():
     cancelled = [e for e in store.events if e.type == "cancelled"]
     assert cancelled and cancelled[-1].payload["stop_reason"] == "cancelled"
     with pytest.raises(InvalidInput):
-        await manager.approve(run_id=record.id, account_id=1, approved=True)
+        await manager.approve(run_id=record.id, account_id=1, approved=True, action_id="a_ignored")
 
 
 async def test_cancel_pause_after_restart_uses_checkpoint():

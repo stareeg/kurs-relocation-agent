@@ -44,6 +44,21 @@ async def test_run_usage_roundtrip_and_llm_usage_attribution(
     assert updated is not None and updated.usage == usage
     again = await runs_repo.get_run(run.id, account_id=account_a)
     assert again is not None and again.usage["by_group"]["judge"]["tokens_in"] == 900
+    assert again.pending_card is None
+    card = {
+        "action_id": "a_91ab12cd",
+        "expires_at": "2099-01-01T00:00:00+00:00",
+        "action": "queue_application",
+        "params": {"vacancy_id": "demo-101"},
+    }
+    with_card = await runs_repo.update_run(
+        run.id, account_id=account_a, pending_card=card, touch_pending_card=True
+    )
+    assert with_card is not None and with_card.pending_card == card
+    cleared = await runs_repo.update_run(
+        run.id, account_id=account_a, status="done", touch_pending_card=True, pending_card=None
+    )
+    assert cleared is not None and cleared.pending_card is None
 
     pool = get_pool()
     sink = PostgresUsageSink(pool)

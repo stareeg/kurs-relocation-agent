@@ -83,6 +83,10 @@ export type AgentEvent = {
 
 export type AgentActionCard = {
   action?: string
+  /** Номер карточки: сервис сверяет его при подтверждении. */
+  action_id?: string
+  /** Срок карточки, ISO. После него подтверждение не исполняет действие. */
+  expires_at?: string
   params?: Record<string, unknown>
   step_id?: string
 }
@@ -151,10 +155,12 @@ export const COVER_NOTE_MAX = 600
 export function approveAgentRun(
   runId: number,
   approved: boolean,
+  actionId: string,
   edits?: AgentApprovalEdits,
 ): Promise<AgentRun> {
   return api.post<AgentRun>(`/api/agent/runs/${runId}/approval`, {
     approved,
+    action_id: actionId,
     ...(edits ? { edits } : {}),
   })
 }

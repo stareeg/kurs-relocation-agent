@@ -26,12 +26,15 @@ from core.kernel.errors import (
     LlmError,
     NotFound,
     RateLimited,
+    StaleCard,
     StorageUnavailable,
     Unprocessable,
     UpstreamError,
 )
 
 _STATUS: dict[type[DomainError], int] = {
+    # Раньше InvalidInput: StaleCard — его подкласс, иначе сверка карточки уйдёт в 400.
+    StaleCard: 409,
     InvalidInput: 400,
     Unprocessable: 422,
     NotFound: 404,

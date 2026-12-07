@@ -61,6 +61,6 @@ def test_approval_edit_respects_tool_limits(stored: dict) -> None:
     with _client() as client:
         res = client.post(
             "/api/agent/runs/1/approval",
-            json={"approved": True, "edits": {"cover_note": "коротко"}},
+            json={"approved": True, "action_id": "a_91", "edits": {"cover_note": "коротко"}},
         )
         assert res.status_code == 422

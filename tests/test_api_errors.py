@@ -20,6 +20,7 @@ from core.kernel.errors import (
     LlmError,
     NotFound,
     RateLimited,
+    StaleCard,
     StorageUnavailable,
 )
 
@@ -31,6 +32,15 @@ _CASES: list[tuple[type[DomainError], str, int, str]] = [
     (LlmError, "OPENROUTER_API_KEY не задан", 503, "llm_error"),
     (StorageUnavailable, "Postgres недоступен", 503, "storage_unavailable"),
 ]
+
+
+def test_stale_card_is_conflict_and_still_invalid_input() -> None:
+    """Чужая или просроченная карточка — 409, и это InvalidInput для сценария."""
+    exc = StaleCard("Карточка устарела или срок истёк")
+    assert isinstance(exc, InvalidInput)
+    assert http_status_for(exc) == 409
+    assert exc.code == "stale_card"
+    assert to_http(exc).status_code == 409
 
 
 @pytest.mark.parametrize(("cls", "message", "status", "code"), _CASES)

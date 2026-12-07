@@ -49,7 +49,12 @@ export function AgentRunCard({
   selected?: boolean
   vacancies?: Map<string, VacancyRef>
   onShowWork?: (runId: number) => void
-  onApprove?: (runId: number, approved: boolean, edits?: AgentApprovalEdits) => void
+  onApprove?: (
+    runId: number,
+    approved: boolean,
+    actionId: string,
+    edits?: AgentApprovalEdits,
+  ) => void | Promise<void>
   /** Открыть карточку вакансии; `quote` — подсветить цитату в её тексте. */
   onOpenVacancy?: (vacancyId: string, quote?: string) => void
   onRetry?: (goal: string) => void

@@ -257,7 +257,11 @@ async def approve_agent_run(
     try:
         edits = body.edits.model_dump(exclude_none=True) if body.edits is not None else None
         record = await get_runs_manager().approve(
-            run_id=run_id, account_id=account.account_id, approved=body.approved, edits=edits
+            run_id=run_id,
+            account_id=account.account_id,
+            approved=body.approved,
+            action_id=body.action_id,
+            edits=edits,
         )
     except DomainError as exc:
         raise to_http(exc) from exc

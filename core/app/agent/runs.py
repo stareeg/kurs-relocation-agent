@@ -20,6 +20,7 @@ import uuid
 from collections.abc import Awaitable, Callable
 from contextlib import suppress
 from dataclasses import dataclass, field
+from datetime import UTC, datetime
 from typing import Any, Protocol
 
 from langchain_core.runnables import RunnableConfig
@@ -29,7 +30,7 @@ from core.app.agent.budget import RunBudget, budget_from, put_budget, run_limits
 from core.app.agent.events import AgentEvent
 from core.app.agent.graph import AgentDeps, build_agent_graph, cancelled_answer, default_deps
 from core.app.agent.state import RunLimits
-from core.kernel.errors import InvalidInput, NotFound
+from core.kernel.errors import InvalidInput, NotFound, StaleCard
 from core.platform.config.runtime import reset_current_agent_run_id, set_current_agent_run_id
 from core.platform.repo import agent_runs as runs_repo
 from core.platform.repo.agent_runs import AgentEventRecord, AgentRunRecord
@@ -38,6 +39,9 @@ logger = logging.getLogger(__name__)
 
 TERMINAL_EVENT_TYPES = frozenset({"done", "failed", "cancelled"})
 """События, закрывающие SSE-поток запуска."""
+
+STALE_CARD_MESSAGE = "Карточка устарела или срок истёк"
+"""Чужой номер или вышедший срок: действие не выполняется."""
 
 
 class RunsStore(Protocol):
@@ -59,6 +63,8 @@ class RunsStore(Protocol):
         answer: str | None = None,
         error: str | None = None,
         usage: dict[str, Any] | None = None,
+        pending_card: dict[str, Any] | None = None,
+        touch_pending_card: bool = False,
     ) -> AgentRunRecord | None: ...
 
     async def append_event(
@@ -100,6 +106,8 @@ class PgRunsStore:
         answer: str | None = None,
         error: str | None = None,
         usage: dict[str, Any] | None = None,
+        pending_card: dict[str, Any] | None = None,
+        touch_pending_card: bool = False,
     ) -> AgentRunRecord | None:
         return await runs_repo.update_run(
             run_id,
@@ -109,6 +117,8 @@ class PgRunsStore:
             answer=answer,
             error=error,
             usage=usage,
+            pending_card=pending_card,
+            touch_pending_card=touch_pending_card,
         )
 
     async def append_event(
@@ -162,6 +172,9 @@ class _LiveRun:
     # «Стоп» человека (A-9): отличает отмену запуска от остановки процесса, где
     # CancelledError должен уйти наверх, а пауза — пережить рестарт.
     cancel_requested: bool = False
+    # False после принятого «да»/«нет», пока граф не выставит новую карточку.
+    # Повтор того же решения в очередь не попадает и действие не исполняется дважды.
+    approval_open: bool = True
 
 
 class _EventPump:
@@ -237,6 +250,7 @@ class AgentRunsManager:
         self._deps_factory = deps_factory or _default_deps_factory
         self._checkpointer = checkpointer
         self._live: dict[int, _LiveRun] = {}
+        self._approval_locks: dict[int, asyncio.Lock] = {}
 
     @property
     def ready(self) -> bool:
@@ -282,32 +296,54 @@ class AgentRunsManager:
         )
         return record
 
+    def _approval_lock(self, run_id: int) -> asyncio.Lock:
+        """Один замок на запуск: два «да» подряд не кладут в очередь два решения."""
+        lock = self._approval_locks.get(run_id)
+        if lock is None:
+            lock = asyncio.Lock()
+            self._approval_locks[run_id] = lock
+        return lock
+
     async def approve(
         self,
         *,
         run_id: int,
         account_id: int,
         approved: bool,
+        action_id: str,
         edits: dict[str, Any] | None = None,
     ) -> AgentRunRecord:
         """Решение человека по паузе. Живая задача — очередь; после рестарта — резюм с чекпойнта.
 
+        Сверяет `action_id` и `expires_at` карточки в строке запуска (она переживает
+        рестарт API). Чужой номер или вышедший срок — `StaleCard`, действие не ставится
+        в очередь. Повтор по уже принятой карточке тоже отказ: решение в очереди одно.
+
         `edits` — правка карточки перед «да» (текст письма); какие поля можно править,
         решает узел `confirm` (`EDITABLE_PARAMS`), остальное он молча отбросит.
         """
-        record = await self._store.get_run(run_id, account_id=account_id)
-        if record is None:
-            raise NotFound(f"запуск {run_id} не найден")
-        if record.status != "waiting_approval":
-            raise InvalidInput(f"запуск {run_id} не ждёт подтверждения (статус {record.status})")
-        decision: dict[str, Any] = {"approved": approved}
-        if approved and edits:
-            decision["edits"] = dict(edits)
-        live = self._live.get(run_id)
-        if live is not None:
-            live.decisions.put_nowait(decision)
-        else:
+        async with self._approval_lock(run_id):
+            record = await self._store.get_run(run_id, account_id=account_id)
+            if record is None:
+                raise NotFound(f"запуск {run_id} не найден")
+            if record.status != "waiting_approval":
+                raise InvalidInput(
+                    f"запуск {run_id} не ждёт подтверждения (статус {record.status})"
+                )
+            if not _card_matches(record.pending_card, action_id):
+                raise StaleCard(STALE_CARD_MESSAGE)
+            live = self._live.get(run_id)
+            if live is not None and not live.approval_open:
+                raise StaleCard(STALE_CARD_MESSAGE)
+            decision: dict[str, Any] = {"approved": approved, "action_id": action_id}
+            if approved and edits:
+                decision["edits"] = dict(edits)
+            if live is not None:
+                live.approval_open = False
+                live.decisions.put_nowait(decision)
+                return record
             # Пауза пережила перезапуск API: строим граф заново, резюмим с чекпойнта.
+            # approval_open закрыт сразу: второй запрос в этом процессе не резюмит ещё раз.
             live = _LiveRun(
                 run_id=record.id,
                 account_id=account_id,
@@ -315,12 +351,13 @@ class AgentRunsManager:
                 goal=record.goal,
                 session_id=record.session_id,
                 status="waiting_approval",
+                approval_open=False,
             )
             self._live[run_id] = live
             live.task = asyncio.create_task(
                 self._run_loop(live, resume=decision), name=f"agent-run-{run_id}"
             )
-        return record
+            return record
 
     def subscribe_live(self, run_id: int) -> asyncio.Queue[AgentEventRecord] | None:
         """Очередь живого запуска или None (SSE пойдёт поллом базы)."""
@@ -415,7 +452,11 @@ class AgentRunsManager:
             else:
                 await self._seed_budget(graph, config, budget)
                 await self._store.update_run(
-                    live.run_id, account_id=live.account_id, status="running"
+                    live.run_id,
+                    account_id=live.account_id,
+                    status="running",
+                    touch_pending_card=True,
+                    pending_card=None,
                 )
                 live.status = "running"
             payload: Any = initial if initial is not None else Command(resume=resume)
@@ -426,27 +467,40 @@ class AgentRunsManager:
                 if not interrupts:
                     break
                 value = getattr(interrupts[0], "value", None)
-                card = value if isinstance(value, dict) else {}
+                card = dict(value) if isinstance(value, dict) else {}
+                # Пока карточка пишется в строку, решение не принимаем: сверка читает её оттуда.
+                live.approval_open = False
                 await self._store.update_run(
                     live.run_id,
                     account_id=live.account_id,
                     status="waiting_approval",
                     usage=budget.snapshot(),
+                    pending_card=card,
+                    touch_pending_card=True,
                 )
                 live.status = "waiting_approval"
-                pump.emit(AgentEvent(type="needs_confirmation", payload={"card": card or {}}))
+                live.approval_open = True
+                pump.emit(AgentEvent(type="needs_confirmation", payload={"card": card}))
                 decision = await live.decisions.get()
                 approved = bool(decision.get("approved"))
                 await self._seed_budget(graph, config, budget)
                 await self._store.update_run(
-                    live.run_id, account_id=live.account_id, status="running"
+                    live.run_id,
+                    account_id=live.account_id,
+                    status="running",
+                    touch_pending_card=True,
+                    pending_card=None,
                 )
                 live.status = "running"
                 edited = sorted((decision.get("edits") or {}).keys()) if approved else []
                 pump.emit(
                     AgentEvent(
                         type="confirmation_resolved",
-                        payload={"approved": approved, "edited": edited},
+                        payload={
+                            "approved": approved,
+                            "edited": edited,
+                            "action_id": decision.get("action_id"),
+                        },
                     )
                 )
                 payload = Command(resume=decision)
@@ -459,6 +513,8 @@ class AgentRunsManager:
                 stop_reason=final.get("stop_reason"),
                 answer=answer,
                 usage=usage,
+                touch_pending_card=True,
+                pending_card=None,
             )
             live.status = "done"
             pump.emit(
@@ -492,6 +548,8 @@ class AgentRunsManager:
                     status="failed",
                     error=str(exc),
                     usage=usage,
+                    touch_pending_card=True,
+                    pending_card=None,
                 )
                 failed: dict[str, Any] = {"error": str(exc)}
                 if usage is not None:
@@ -571,6 +629,8 @@ class AgentRunsManager:
             stop_reason="cancelled",
             answer=answer,
             usage=usage,
+            touch_pending_card=True,
+            pending_card=None,
         )
         pump.emit(
             AgentEvent(
@@ -611,6 +671,27 @@ def reset_runs_manager(manager: AgentRunsManager | None = None) -> AgentRunsMana
     return _MANAGER
 
 
+def _card_matches(
+    card: dict[str, Any] | None, action_id: str, *, now: datetime | None = None
+) -> bool:
+    """Номер карточки совпал и срок ещё не вышел. Пустая карточка — не совпала."""
+    if not card:
+        return False
+    expected = str(card.get("action_id") or "")
+    if not expected or expected != action_id.strip():
+        return False
+    raw = card.get("expires_at")
+    if not isinstance(raw, str) or not raw:
+        return False
+    try:
+        expires = datetime.fromisoformat(raw)
+    except ValueError:
+        return False
+    if expires.tzinfo is None:
+        expires = expires.replace(tzinfo=UTC)
+    return expires > (now or datetime.now(UTC))
+
+
 async def recover_after_restart(reason: str = "прерван перезапуском API") -> int:
     """При старте API: мёртвые `running`/`queued` прошлого процесса — failed; паузы живут."""
     return await runs_repo.mark_stale_failed(reason)
@@ -620,6 +701,7 @@ __all__ = [
     "AgentRunsManager",
     "PgRunsStore",
     "RunsStore",
+    "STALE_CARD_MESSAGE",
     "get_runs_manager",
     "recover_after_restart",
     "reset_runs_manager",

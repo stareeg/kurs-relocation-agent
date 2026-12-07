@@ -15,6 +15,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { ArrowDown, Copy, Menu, PanelRightOpen, Send, Square } from "lucide-react"
 import { Link } from "react-router-dom"
 import { toast } from "sonner"
+import { ApiError } from "@/api/client"
 import { cn } from "@/lib/utils"
 import { linkify } from "@/components/chat/linkify"
 import { Button } from "@/components/ui/button"
@@ -420,11 +421,16 @@ export function AgentChat() {
                       onRetry={retryRun}
                       retryDisabled={runs.hasActive}
                       onStop={stopRun}
-                      onApprove={(runId, approved, edits) => {
+                      onApprove={(runId, approved, actionId, edits) => {
                         pinned.current = true
-                        void runs.approve(runId, approved, edits).catch(() =>
-                          toast.error("Не удалось передать решение"),
-                        )
+                        return runs.approve(runId, approved, actionId, edits).catch((err: unknown) => {
+                          toast.error(
+                            err instanceof ApiError && err.message
+                              ? err.message
+                              : "Не удалось передать решение",
+                          )
+                          throw err
+                        })
                       }}
                     />
                   ),

@@ -3,6 +3,7 @@ import { AlertTriangle, Check, ChevronRight, Loader2, Pencil, X } from "lucide-r
 import { Button } from "@/components/ui/button"
 import { Textarea } from "@/components/ui/textarea"
 import { COVER_NOTE_MAX, COVER_NOTE_MIN, type AgentApprovalEdits } from "@/api/agent"
+import { formatDateTime } from "@/lib/format"
 import { cn } from "@/lib/utils"
 import type { PlanChange, RunPlanItem, RunView } from "./use-agent-runs"
 import {
@@ -250,7 +251,12 @@ export function ConfirmCard({
   onOpenVacancy,
 }: {
   view: RunView
-  onApprove?: (runId: number, approved: boolean, edits?: AgentApprovalEdits) => void
+  onApprove?: (
+    runId: number,
+    approved: boolean,
+    actionId: string,
+    edits?: AgentApprovalEdits,
+  ) => void | Promise<void>
   vacancies?: Map<string, VacancyRef>
   onOpenVacancy?: (vacancyId: string) => void
 }) {
@@ -266,13 +272,17 @@ export function ConfirmCard({
   const length = draft.trim().length
   const draftOk = length >= COVER_NOTE_MIN && length <= COVER_NOTE_MAX
   const changed = draft.trim() !== (original ?? "").trim()
+  const expiresLabel = formatDateTime(view.card?.expires_at)
 
   const decide = (approved: boolean) => {
     if (!onApprove || busy) return
     if (approved && editing && !draftOk) return
     setBusy(true)
     const edits = approved && editing && changed ? { cover_note: draft.trim() } : undefined
-    onApprove(view.run.id, approved, edits)
+    // 409 и прочие отказы возвращают кнопки: родитель перечитывает запуск.
+    void Promise.resolve(onApprove(view.run.id, approved, view.card?.action_id ?? "", edits)).catch(
+      () => setBusy(false),
+    )
   }
 
   return (
@@ -283,6 +293,9 @@ export function ConfirmCard({
       <div className="mt-1 text-sm font-semibold text-foreground">
         {ACTION_LABEL[action] ?? action}
       </div>
+      {expiresLabel ? (
+        <p className="mt-1 text-xs text-muted-foreground">Подтвердить до {expiresLabel}</p>
+      ) : null}
       <dl className="mt-3 space-y-2">
         {entries.map(([key, value]) => {
           const ref = key === "vacancy_id" ? vacancies?.get(String(value)) : undefined

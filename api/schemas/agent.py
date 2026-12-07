@@ -44,9 +44,12 @@ class AgentApprovalEdits(BaseModel):
 class AgentApprovalIn(BaseModel):
     """Решение человека по карточке действия: «да» выполняет действие, «нет» отклоняет.
 
+    `action_id` — номер карточки с паузы. Сервис сверяет его с ожидающей карточкой:
+    чужой номер или вышедший срок — 409, действие не выполняется.
     `edits` — «да» с правкой: узел `confirm` подставит текст человека вместо текста агента.
     """
 
+    action_id: str = Field(min_length=1, max_length=40)
     approved: bool
     edits: AgentApprovalEdits | None = None
 

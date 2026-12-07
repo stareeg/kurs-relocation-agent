@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
+import { ApiError } from "@/api/client"
 import {
   approveAgentRun,
   cancelAgentRun,
@@ -297,16 +298,37 @@ export function useAgentRuns(sessionId: number | null) {
   }, [sessionId])
 
   const approve = useCallback(
-    async (runId: number, approved: boolean, edits?: AgentApprovalEdits): Promise<void> => {
-    await approveAgentRun(runId, approved, edits)
-    // Оптимистично снимаем карточку: live-стрим подтвердит статус.
-    setRuns((cur) =>
-      cur.map((r) =>
-        r.run.id === runId
-          ? { ...r, status: r.status === "waiting_approval" ? "running" : r.status, card: null }
-          : r,
-      ),
-    )
+    async (
+      runId: number,
+      approved: boolean,
+      actionId: string,
+      edits?: AgentApprovalEdits,
+    ): Promise<void> => {
+      try {
+        await approveAgentRun(runId, approved, actionId, edits)
+      } catch (err) {
+        // 409 — карточка не та или срок вышел: перечитываем запуск, кнопки снова живые.
+        if (err instanceof ApiError && err.status === 409 && alive.current) {
+          try {
+            const fresh = await getAgentRun(runId)
+            const events = await replayAgentRunEvents(runId)
+            if (alive.current) {
+              setRuns((cur) => cur.map((r) => (r.run.id === runId ? foldAll(fresh, events) : r)))
+            }
+          } catch {
+            /* перечитать не вышло — на экране остаётся прежняя карточка */
+          }
+        }
+        throw err
+      }
+      // Оптимистично снимаем карточку: live-стрим подтвердит статус.
+      setRuns((cur) =>
+        cur.map((r) =>
+          r.run.id === runId
+            ? { ...r, status: r.status === "waiting_approval" ? "running" : r.status, card: null }
+            : r,
+        ),
+      )
     },
     [],
   )

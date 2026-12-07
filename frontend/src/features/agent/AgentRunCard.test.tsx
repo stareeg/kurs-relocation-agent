@@ -117,6 +117,8 @@ describe("AgentRunCard", () => {
       plan: [{ id: "s1", title: "Поставить отклик", status: "pending" }],
       card: {
         action: "queue_application",
+        action_id: "a_91",
+        expires_at: "2099-01-01T12:00:00+00:00",
         params: { vacancy_id: "demo-101", cover_note: "Здравствуйте! Мне интересна вакансия…" },
       },
     })
@@ -125,13 +127,14 @@ describe("AgentRunCard", () => {
     )
     expect(screen.getByText("Ждёт подтверждения")).toBeTruthy()
     expect(screen.getByText("Поставить отклик в очередь автооткликов")).toBeTruthy()
+    expect(screen.getByText(/Подтвердить до/)).toBeTruthy()
     expect(screen.getByText("Сообщение работодателю")).toBeTruthy()
     fireEvent.click(screen.getByRole("button", { name: "Senior LLM Engineer · Northwind Labs" }))
     expect(onOpen).toHaveBeenCalledWith("demo-101")
     fireEvent.click(screen.getByRole("button", { name: "Да, выполнить" }))
     fireEvent.click(screen.getByRole("button", { name: "Да, выполнить" }))
     expect(onApprove).toHaveBeenCalledTimes(1)
-    expect(onApprove).toHaveBeenCalledWith(1, true, undefined)
+    expect(onApprove).toHaveBeenCalledWith(1, true, "a_91", undefined)
   })
 
   it("упавший запуск: текст ошибки и «Повторить»", () => {
@@ -148,6 +151,7 @@ describe("AgentRunCard", () => {
 describe("AgentRunCard — U-1: правка письма, автоподтверждение, цитаты", () => {
   const card = {
     action: "queue_application",
+    action_id: "a_91",
     params: { vacancy_id: "demo-101", cover_note: "Здравствуйте! Пять лет пишу backend на Python и агентов." },
   }
 
@@ -164,7 +168,7 @@ describe("AgentRunCard — U-1: правка письма, автоподтве�
     const edited = "Здравствуйте! Текст поправлен вручную: опыт с LLM-агентами и Postgres."
     fireEvent.change(box, { target: { value: edited } })
     fireEvent.click(screen.getByRole("button", { name: /Да, с этим текстом/ }))
-    expect(onApprove).toHaveBeenCalledWith(1, true, { cover_note: edited })
+    expect(onApprove).toHaveBeenCalledWith(1, true, "a_91", { cover_note: edited })
   })
 
   it("«Вернуть текст агента» отменяет правку; «Отклонить» уходит без правки", () => {
@@ -178,7 +182,7 @@ describe("AgentRunCard — U-1: правка письма, автоподтве�
     fireEvent.click(screen.getByRole("button", { name: "Вернуть текст агента" }))
     expect(screen.getByText(card.params.cover_note)).toBeTruthy()
     fireEvent.click(screen.getByRole("button", { name: "Отклонить" }))
-    expect(onApprove).toHaveBeenCalledWith(1, false, undefined)
+    expect(onApprove).toHaveBeenCalledWith(1, false, "a_91", undefined)
   })
 
   it("действие без вопроса видно строкой в ленте", () => {

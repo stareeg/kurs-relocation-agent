@@ -35,6 +35,16 @@ class InvalidInput(DomainError):
     code = "invalid_input"
 
 
+class StaleCard(InvalidInput):
+    """Карточка подтверждения не та, что ждёт пауза, или её срок вышел.
+
+    Подкласс `InvalidInput`: сценарий отвергает решение. Транспорт отдаёт 409,
+    а не 400 — повтор с тем же телом не поможет, нужна актуальная карточка.
+    """
+
+    code = "stale_card"
+
+
 class Unprocessable(DomainError):
     """Вход синтаксически корректен, но сценарий не может из него ничего сделать."""
 
@@ -89,6 +99,7 @@ __all__ = [
     "NotFound",
     "PortNotBoundError",
     "RateLimited",
+    "StaleCard",
     "StorageUnavailable",
     "Unprocessable",
     "UpstreamError",

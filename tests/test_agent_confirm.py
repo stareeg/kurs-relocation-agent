@@ -8,6 +8,7 @@
 from __future__ import annotations
 
 import json
+from datetime import datetime, timedelta, timezone
 from typing import Any
 
 import pytest
@@ -107,6 +108,10 @@ async def test_confirm_pauses_and_approval_executes_action():
     card = interrupts[0].value
     assert card["action"] == "queue_application"
     assert card["params"] == _QUEUE_ARGS
+    assert str(card["action_id"]).startswith("a_")
+    expires = datetime.fromisoformat(card["expires_at"])
+    assert expires > datetime.now(timezone.utc) + timedelta(minutes=25)
+    assert expires < datetime.now(timezone.utc) + timedelta(minutes=35)
     snapshot = await graph.aget_state(config)
     assert snapshot.values["pending_action"]["action"] == "queue_application"
     assert db.executed == [], "без «да» человека ничего не пишется в базу"

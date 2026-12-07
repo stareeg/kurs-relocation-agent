@@ -25,7 +25,7 @@ OPEN_STATUSES = ("queued", "running", "waiting_approval")
 
 _RUN_COLUMNS = (
     "id, account_id, session_id, goal, status, thread_id, stop_reason, answer, error,"
-    " usage, created_at, updated_at"
+    " usage, pending_card, created_at, updated_at"
 )
 
 
@@ -45,6 +45,8 @@ class AgentRunRecord:
     created_at: Any = None
     updated_at: Any = None
     usage: dict[str, Any] = field(default_factory=dict)  # расход запуска (E-9)
+    # Карточка паузы (номер, срок, аргументы). None — запуска нет ожидающего «да».
+    pending_card: dict[str, Any] | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -77,7 +79,15 @@ def _run_from_row(row: Any) -> AgentRunRecord | None:
         created_at=data.get("created_at"),
         updated_at=data.get("updated_at"),
         usage=dict(data.get("usage") or {}),
+        pending_card=_pending_card(data.get("pending_card")),
     )
+
+
+def _pending_card(raw: Any) -> dict[str, Any] | None:
+    """jsonb карточки → копия словаря. Пусто и не-объект — нет паузы."""
+    if not isinstance(raw, dict) or not raw:
+        return None
+    return dict(raw)
 
 
 def _event_from_row(row: Any) -> AgentEventRecord:
@@ -156,9 +166,15 @@ async def update_run(
     answer: str | None = None,
     error: str | None = None,
     usage: dict[str, Any] | None = None,
+    pending_card: dict[str, Any] | None = None,
+    touch_pending_card: bool = False,
     db: Executor | None = None,
 ) -> AgentRunRecord | None:
-    """Патч полей запуска; `updated_at` трогается всегда. None-аргументы не меняются."""
+    """Патч полей запуска; `updated_at` трогается всегда. None-аргументы не меняются.
+
+    `pending_card` пишется только при `touch_pending_card`: словарь — карточка паузы,
+    None — снять её (решение принято или запуск ушёл с паузы).
+    """
     sets = ["updated_at = now()"]
     values: list[Any] = []
     for column, value in (
@@ -171,6 +187,9 @@ async def update_run(
         if value is not None:
             values.append(value)
             sets.append(f"{column} = ${len(values)}")
+    if touch_pending_card:
+        values.append(dict(pending_card) if pending_card else None)
+        sets.append(f"pending_card = ${len(values)}")
     values.extend([run_id, account_id])
     where_id, where_account = len(values) - 1, len(values)
     sql = (
