@@ -3,7 +3,6 @@ import { Link } from "react-router-dom"
 import {
   BookOpen,
   Check,
-  ChevronDown,
   CircleAlert,
   GitCompareArrows,
   Loader2,
@@ -25,7 +24,7 @@ import { Skeleton, SkeletonRow } from "@/components/ui/skeleton"
 import { StatusChip, type StatusTone } from "@/components/ui/status-chip"
 import { Textarea } from "@/components/ui/textarea"
 import { cn } from "@/lib/utils"
-import type { QaAnswer, QaAssistant, QaCitation, QaRetrieved, QaTraceStep } from "@/api/qa"
+import type { QaAnswer, QaAssistant, QaCitation } from "@/api/qa"
 import {
   COMPARE_SET,
   DEFAULT_ASSISTANT,
@@ -33,11 +32,9 @@ import {
   assistantName,
   countLabel,
   formatLatency,
-  fragmentAddress,
   pagesLabel,
-  sourceLabel,
-  stepLabel,
 } from "@/features/qa/qa-model"
+import { TracePanel } from "@/features/qa/trace-panel"
 import { useQaAsk, useQaAssistants } from "@/features/qa/use-qa"
 
 const FALLBACK_ASSISTANTS: QaAssistant[] = [
@@ -327,7 +324,7 @@ function AnswerCard({ answer, name }: { answer: QaAnswer; name: string }) {
           </ul>
         </div>
       ) : null}
-      {answer.trace.length ? <TraceDetails answer={answer} /> : null}
+      {answer.trace.length ? <TracePanel answer={answer} /> : null}
     </article>
   )
 }
@@ -365,61 +362,3 @@ function CitationLine({ citation }: { citation: QaCitation }) {
   )
 }
 
-function TraceDetails({ answer }: { answer: QaAnswer }) {
-  return (
-    <details className="group rounded-lg border border-slate-200">
-      <summary className="flex cursor-pointer list-none items-center gap-1.5 px-3 py-2 text-xs font-medium text-slate-600 [&::-webkit-details-marker]:hidden">
-        <ChevronDown
-          className="size-3.5 shrink-0 transition-transform group-open:rotate-180"
-          strokeWidth={2}
-        />
-        Как искал ответ
-        <span className="font-normal text-slate-400">
-          {countLabel(answer.trace.length, ["шаг", "шага", "шагов"])} · фрагментов:{" "}
-          {answer.retrieved.length}
-        </span>
-      </summary>
-      <div className="flex flex-col gap-3 border-t border-slate-100 px-3 py-3">
-        <ol className="flex flex-col gap-1.5">
-          {answer.trace.map((step, index) => (
-            <TraceLine key={`${step.step}-${index}`} step={step} />
-          ))}
-        </ol>
-        {answer.retrieved.length ? (
-          <div className="flex flex-col gap-1.5">
-            <h4 className="text-xs font-medium text-slate-500">Найденные фрагменты</h4>
-            <ul className="flex flex-col gap-2">
-              {answer.retrieved.map((hit) => (
-                <FragmentLine key={hit.id} hit={hit} />
-              ))}
-            </ul>
-          </div>
-        ) : null}
-      </div>
-    </details>
-  )
-}
-
-function TraceLine({ step }: { step: QaTraceStep }) {
-  return (
-    <li className="flex gap-2 text-xs">
-      <span className="w-36 shrink-0 text-slate-500">{stepLabel(step)}</span>
-      <span className="min-w-0 break-words leading-relaxed text-slate-700">{step.detail}</span>
-    </li>
-  )
-}
-
-function FragmentLine({ hit }: { hit: QaRetrieved }) {
-  return (
-    <li className="flex flex-col gap-0.5 text-xs text-slate-600">
-      <span className="flex flex-wrap items-center gap-1.5">
-        <span className="tabular-nums text-slate-400">{hit.score.toFixed(3)}</span>
-        <span className="rounded-full bg-slate-100 px-2 py-0.5 text-slate-600">
-          {sourceLabel(hit.source)}
-        </span>
-        <span className="min-w-0 break-words">{fragmentAddress(hit)}</span>
-      </span>
-      <span className="line-clamp-2 leading-relaxed text-slate-500">{hit.text}</span>
-    </li>
-  )
-}

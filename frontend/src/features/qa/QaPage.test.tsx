@@ -60,6 +60,42 @@ const SINGLE: QaAnswerResponse = {
             found: true,
           },
         ],
+        retrieved: [
+          {
+            id: "kz_0041",
+            doc: "О миграции населения",
+            country: "kz",
+            topic: "migration",
+            lang: "ru",
+            page_start: 36,
+            page_end: 36,
+            title: "Статья 43-2",
+            text: "Разрешение трудовому иммигранту выдаётся на срок от одного до двенадцати месяцев.",
+            score: 0.772,
+            source: "rerank",
+          },
+          {
+            id: "kz_0052",
+            doc: "О миграции населения",
+            country: "kz",
+            topic: "migration",
+            lang: "ru",
+            page_start: 38,
+            page_end: 38,
+            title: "Статья 45",
+            text: "Разрешение может быть продлено…",
+            score: 0.31,
+            source: "rerank",
+          },
+        ],
+        trace: [
+          {
+            step: "search",
+            detail: "Запрос: «срок разрешения на работу Казахстан». Режим: hybrid + реранк.",
+          },
+          { step: "answer", detail: "Ответ по документам с цитатами" },
+          { step: "citations", detail: "Цитат: 1, из них в документах: 1" },
+        ],
       },
     ),
   ],
@@ -133,7 +169,7 @@ describe("QaPage", () => {
     await waitFor(() => expect(askQa).toHaveBeenCalledWith(QUESTION, "a3"))
     expect(await screen.findByRole("heading", { level: 2, name: QUESTION })).toBeTruthy()
     expect(screen.getByText(/Разрешение выдаётся на срок/)).toBeTruthy()
-    expect(screen.getByText("О миграции населения, стр. 36 · Статья 43-2")).toBeTruthy()
+    expect(screen.getAllByText("О миграции населения, стр. 36 · Статья 43-2")).toHaveLength(2)
     expect(screen.getByText("«от одного до двенадцати месяцев»")).toBeTruthy()
     expect(screen.getByText("ответ с цитатами: 1")).toBeTruthy()
     expect(
@@ -215,5 +251,84 @@ describe("QaPage", () => {
     await waitFor(() => expect(askQa).toHaveBeenCalledTimes(2))
     expect(await screen.findByRole("heading", { level: 2, name: QUESTION })).toBeTruthy()
     expect(screen.queryByText("Поиск по базе знаний временно недоступен")).toBeNull()
+  })
+
+  it("«Как искал»: свёрнутая панель показывает схему пайплайна, раскрытая — шаги и кандидаты", async () => {
+    vi.mocked(askQa).mockResolvedValue(SINGLE)
+    renderPage()
+    await screen.findByText("Гибрид + реранк")
+    fireEvent.change(questionInput(), { target: { value: QUESTION } })
+    fireEvent.click(screen.getByRole("button", { name: "Спросить" }))
+    expect(await screen.findByText("Как искал")).toBeTruthy()
+    for (const chip of ["bm25 + эмбеддинги", "rrf", "реранк", "2 фрагмента", "ответ"]) {
+      expect(screen.getByText(chip)).toBeTruthy()
+    }
+    const summary = screen.getByText("Как искал").closest("summary") as HTMLElement
+    fireEvent.click(summary)
+    expect(screen.getByText("Шаги")).toBeTruthy()
+    expect(screen.getAllByText("Поиск")).toHaveLength(2)
+    expect(screen.getAllByText("Ответ")).toHaveLength(2)
+    expect(screen.getByText(/Цитат: 1, из них в документах: 1/)).toBeTruthy()
+    expect(screen.getByText("Кандидаты · реранк · 2 в промпт")).toBeTruthy()
+    expect(screen.getAllByText("О миграции населения, стр. 36 · Статья 43-2")).toHaveLength(2)
+    expect(screen.getByText("0.772")).toBeTruthy()
+    expect(screen.getByText("0.310")).toBeTruthy()
+    const bars = document.querySelectorAll<HTMLElement>("details li details span span span[style]")
+    expect(bars[0]?.style.width).toBe("100%")
+    expect(bars[1]?.style.width).toBe("40%")
+    fireEvent.click(document.querySelectorAll("details li details summary")[0] as HTMLElement)
+    expect(
+      screen.getByText(/Разрешение трудовому иммигранту выдаётся на срок/),
+    ).toBeTruthy()
+  })
+
+  it("«Как искал» самопроверки: вторая попытка поиска помечена, оценка и отказ читаются по тону", async () => {
+    const refused: QaAnswerResponse = {
+      answers: [
+        makeAnswer("a4", "Я не знаю: в предоставленных документах нет ответа.", {
+          refused: true,
+          retrieved: [
+            {
+              id: "uz_0091",
+              doc: "Налоговый кодекс",
+              country: "uz",
+              topic: "tax",
+              lang: "ru",
+              page_start: 12,
+              page_end: 12,
+              title: "",
+              text: "Общие положения.",
+              score: 0.04,
+              source: "rerank",
+            },
+          ],
+          trace: [
+            { step: "search", detail: "Запрос: «налоги ИП Черногория». Лучшие: rs_0001=0.04" },
+            {
+              step: "evaluate",
+              detail: "irrelevant: лучший фрагмент по реранкеру 0.04 ниже порога 0.15",
+            },
+            { step: "rewrite", detail: "Новый запрос: «налог на доходы ИП Черногория ставка»" },
+            { step: "search", detail: "Запрос: «налог на доходы ИП Черногория ставка»." },
+            { step: "refuse", detail: "Повторный поиск не ответил на вопрос — отказ" },
+            { step: "citations", detail: "Цитат: 0, из них в документах: 0" },
+          ],
+        }),
+      ],
+      usage: { tokens_in: 2963, tokens_out: 140, model_calls: 2 },
+    }
+    vi.mocked(askQa).mockResolvedValue(refused)
+    renderPage()
+    await screen.findByText("Гибрид + реранк")
+    fireEvent.change(questionInput(), { target: { value: QUESTION } })
+    fireEvent.click(screen.getByRole("button", { name: "Спросить" }))
+    expect(await screen.findByText("Как искал")).toBeTruthy()
+    expect(screen.getByText("отказ")).toBeTruthy()
+    const summary = screen.getByText("Как искал").closest("summary") as HTMLElement
+    fireEvent.click(summary)
+    expect(screen.getByText("Поиск — перезапрос")).toBeTruthy()
+    expect(screen.getByText("Оценка релевантности")).toBeTruthy()
+    expect(screen.getByText("Переписывание запроса")).toBeTruthy()
+    expect(screen.getByText("0.040")).toBeTruthy()
   })
 })
