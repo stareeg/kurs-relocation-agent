@@ -57,6 +57,44 @@ class ToolContext:
         return queue.popleft() if queue else None
 
 
+# Чтение, которому сценарий может запланировать сбой. Действие сюда не входит.
+READ_FAULT_TOOLS = frozenset(
+    {
+        "read_profile",
+        "search_vacancies",
+        "read_work_terms",
+        "score_vacancy",
+        "write_cover_letter",
+        "search_country_facts",
+    }
+)
+
+_FAULT_KINDS = frozenset({"timeout", "unavailable", "busy"})
+_FAULT_QUEUE_MAX = 8
+
+
+def tool_fault_queues(raw: dict[str, list[str]] | None) -> dict[str, deque[str]]:
+    """Очередь сбоев одного запуска — тот же `take_fault`, что у тестового двойника.
+
+    Два `timeout` подряд нужны, чтобы чтение не восстановилось само: harness
+    повторяет чтение один раз. `queue_application` сюда нельзя: действие
+    по-прежнему ждёт confirm и номер карточки.
+    """
+    if not raw:
+        return {}
+    queues: dict[str, deque[str]] = {}
+    for name, kinds in raw.items():
+        if name not in READ_FAULT_TOOLS:
+            raise ValueError(f"сбой можно задать только инструменту чтения, не {name}")
+        if not isinstance(kinds, list) or not 1 <= len(kinds) <= _FAULT_QUEUE_MAX:
+            raise ValueError("очередь сбоя: от 1 до 8 значений")
+        cleaned = [str(kind) for kind in kinds]
+        if any(kind not in _FAULT_KINDS for kind in cleaned):
+            raise ValueError("вид сбоя: timeout, unavailable или busy")
+        queues[name] = deque(cleaned)
+    return queues
+
+
 @dataclass(frozen=True, slots=True)
 class ToolCall:
     """Просьба модели о вызове. `arguments` — уже разобранный JSON или сырая строка."""
@@ -100,6 +138,7 @@ def short(value: dict[str, Any], limit: int = 400) -> str:
 
 
 __all__ = [
+    "READ_FAULT_TOOLS",
     "ConfirmationCard",
     "Tool",
     "ToolCall",
@@ -107,4 +146,5 @@ __all__ = [
     "ToolError",
     "error_payload",
     "short",
+    "tool_fault_queues",
 ]

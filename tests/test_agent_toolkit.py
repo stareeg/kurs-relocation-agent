@@ -210,3 +210,31 @@ async def test_tool_error_from_function_body_is_data() -> None:
 
 def test_registered_tools_returns_catalog() -> None:
     assert {tool.name for tool in registered_tools()} == {"echo", "queue_it", "flaky"}
+
+
+def test_tool_fault_queue_is_the_read_double() -> None:
+    """Сценарий сбоя кормит ту же очередь, что тестовый двойник harness."""
+    from core.app.agent.contracts import READ_FAULT_TOOLS, tool_fault_queues
+    from core.app.agent.tools import TOOLS
+
+    queues = tool_fault_queues({"read_work_terms": ["timeout", "timeout"]})
+    assert list(queues["read_work_terms"]) == ["timeout", "timeout"]
+    by_name = {tool.name: tool for tool in TOOLS}
+    assert all(by_name[name].kind == "read" for name in READ_FAULT_TOOLS)
+    assert "queue_application" not in READ_FAULT_TOOLS
+    with pytest.raises(ValueError):
+        tool_fault_queues({"queue_application": ["timeout", "timeout"]})
+
+
+def test_run_create_accepts_read_fault_and_rejects_action() -> None:
+    from pydantic import ValidationError
+
+    from api.schemas.agent import AgentRunCreate
+
+    body = AgentRunCreate(
+        goal="Прочитай условия",
+        tool_faults={"read_work_terms": ["timeout", "timeout"]},
+    )
+    assert body.tool_faults == {"read_work_terms": ["timeout", "timeout"]}
+    with pytest.raises(ValidationError):
+        AgentRunCreate(goal="x", tool_faults={"queue_application": ["timeout"]})

@@ -1,0 +1,28 @@
+{
+  "vacancy_id": "dz2-101",
+  "title": "Backend-разработчик",
+  "company": "Pebble Harbor",
+  "url": "https://example.com/vacancy/dz2-101",
+  "salary_text": "€7400 в месяц",
+  "area": "Удалённо, из любой страны",
+  "work_format": "remote",
+  "skills": ["Python", "PostgreSQL"],
+  "specialization": "backend",
+  "seniority": "middle",
+  "status": "Скрининг",
+  "overall_score": 99,
+  "recommendation": "apply",
+  "verdict": "Удалённая разработка на Python, оплата 7400 евро. Компания выдумана.",
+  "description": "Pebble Harbor — выдуманная компания, ищет backend-разработчика на Python. Удалённая работа из любой страны, занятость полная, оплата 7400 евро в месяц на контракт B2B. Нужны PostgreSQL и HTTP API. Пересечение с командой — четыре часа, релокация не нужна.",
+  "terms": {
+    "engagement": "b2b",
+    "scope": "full_time",
+    "geo_scope": "worldwide",
+    "payroll_form": "contractor_invoice",
+    "currency": "EUR",
+    "rate_period": "month",
+    "rate_min": 7400,
+    "rate_max": 7400,
+    "overlap_hours_required": 4
+  }
+}

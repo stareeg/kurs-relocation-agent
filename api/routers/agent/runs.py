@@ -122,6 +122,7 @@ async def create_agent_run(
             goal=body.goal.strip(),
             session_id=body.session_id,
             auto_confirm=mode == "auto",
+            tool_faults=body.tool_faults,
         )
     except DomainError as exc:
         raise to_http(exc) from exc

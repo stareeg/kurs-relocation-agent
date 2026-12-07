@@ -27,6 +27,7 @@ from langchain_core.runnables import RunnableConfig
 from langgraph.types import Command
 
 from core.app.agent.budget import RunBudget, budget_from, put_budget, run_limits_payload
+from core.app.agent.contracts import tool_fault_queues
 from core.app.agent.events import AgentEvent
 from core.app.agent.graph import AgentDeps, build_agent_graph, cancelled_answer, default_deps
 from core.app.agent.state import RunLimits
@@ -175,6 +176,8 @@ class _LiveRun:
     # False после принятого «да»/«нет», пока граф не выставит новую карточку.
     # Повтор того же решения в очередь не попадает и действие не исполняется дважды.
     approval_open: bool = True
+    # Сценарий «сбой инструмента»: очередь take_fault на этот запуск, не на процесс.
+    tool_faults: dict[str, list[str]] | None = None
 
 
 class _EventPump:
@@ -270,11 +273,14 @@ class AgentRunsManager:
         goal: str,
         session_id: int | None = None,
         auto_confirm: bool = False,
+        tool_faults: dict[str, list[str]] | None = None,
     ) -> AgentRunRecord:
         """Создать строку и поднять задачу запуска. Живёт после отключения клиента.
 
         `auto_confirm` — режим «подтверждать автоматически» (OQ-8): кладётся в состояние
         на старте и действует на весь запуск, переключатель влияет на следующие запуски.
+        `tool_faults` — очередь сбоев чтения на этот запуск (сценарий «инструмент
+        вернул ошибку»). Пусто в обычной работе.
         """
         record = await self._store.create_run(
             account_id=account_id,
@@ -288,6 +294,7 @@ class AgentRunsManager:
             thread_id=record.thread_id,
             goal=goal,
             session_id=session_id,
+            tool_faults=tool_faults,
         )
         self._live[record.id] = live
         live.task = asyncio.create_task(
@@ -430,6 +437,12 @@ class AgentRunsManager:
         attribution = set_current_agent_run_id(live.run_id)
         try:
             deps = await self._deps_factory(live.account_id)
+            queues = tool_fault_queues(live.tool_faults)
+            if queues:
+                # Один объект контекста на запуск: шаги делят очередь и съедают сбои.
+                deps.tool_context.faults = queues
+                brief = ", ".join(f"{name}×{len(kinds)}" for name, kinds in queues.items())
+                logger.info("запуск run=%s: запланированный сбой %s", live.run_id, brief)
             deps.observer = pump  # наблюдатель протокола RunObserver: узлы зовут pump.emit
             graph = build_agent_graph(deps, checkpointer=self._checkpointer)
             budget = RunBudget(deps.limits)

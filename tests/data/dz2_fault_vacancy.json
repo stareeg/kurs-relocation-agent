@@ -1,0 +1,28 @@
+{
+  "vacancy_id": "dz2-102",
+  "title": "Backend-разработчик",
+  "company": "Lumen Ferry",
+  "url": "https://example.com/vacancy/dz2-102",
+  "salary_text": "€5200 в месяц",
+  "area": "Удалённо, из любой страны",
+  "work_format": "remote",
+  "skills": ["Python"],
+  "specialization": "backend",
+  "seniority": "middle",
+  "status": "Скрининг",
+  "overall_score": 80,
+  "recommendation": "apply",
+  "verdict": "Удалённая разработка. Компания выдумана, вакансия нужна сценарию сбоя инструмента.",
+  "description": "Lumen Ferry — выдуманная компания, ищет backend-разработчика. Удалённая работа из любой страны, занятость полная, оплата 5200 евро в месяц. Релокация не нужна.",
+  "terms": {
+    "engagement": "b2b",
+    "scope": "full_time",
+    "geo_scope": "worldwide",
+    "payroll_form": "contractor_invoice",
+    "currency": "EUR",
+    "rate_period": "month",
+    "rate_min": 5200,
+    "rate_max": 5200,
+    "overlap_hours_required": 4
+  }
+}

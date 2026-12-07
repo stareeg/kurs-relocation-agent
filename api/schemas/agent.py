@@ -5,7 +5,9 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Any, Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
+
+from core.app.agent.contracts import tool_fault_queues
 
 
 class AgentRunCreate(BaseModel):
@@ -13,6 +15,17 @@ class AgentRunCreate(BaseModel):
 
     goal: str = Field(min_length=1, max_length=4000)
     session_id: int | None = None
+    # Сценарий «сбой инструмента»: очередь take_fault только на этот запуск.
+    # Обычный клиент поле не шлёт. Действие сюда не принимается.
+    tool_faults: dict[str, list[str]] | None = None
+
+    @field_validator("tool_faults")
+    @classmethod
+    def _tool_faults(cls, value: dict[str, list[str]] | None) -> dict[str, list[str]] | None:
+        if not value:
+            return None
+        tool_fault_queues(value)
+        return {name: list(kinds) for name, kinds in value.items()}
 
 
 class AgentRunOut(BaseModel):

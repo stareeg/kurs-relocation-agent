@@ -1,0 +1,24 @@
+{
+  "personal": {
+    "full_name": "Демо Кандидат",
+    "city": "Москва",
+    "relocation": "Не готов"
+  },
+  "position": {
+    "title": "Backend-разработчик",
+    "salary_min": 5000,
+    "salary_currency": "EUR",
+    "salary_basis": "На руки",
+    "schedule": ["Удалённо"],
+    "grade": ["Senior"]
+  },
+  "search_criteria": {
+    "niches": ["LLM-агенты", "RAG"],
+    "market_scope": "Международный"
+  },
+  "key_skills": ["Python", "LLM", "RAG", "Agents"],
+  "languages": [
+    {"name": "Русский", "level": "Родной"},
+    {"name": "English", "level": "C1"}
+  ]
+}
