@@ -613,7 +613,7 @@ class AgentRunsManager:
                 values = dict(snapshot.values or {})
             except Exception:  # noqa: BLE001 — нет чекпойнта: итог без сделанных шагов
                 logger.warning("запуск run=%s: нет чекпойнта для итога отмены", live.run_id)
-        answer = cancelled_answer(values)
+        answer = cancelled_answer(values, observer=pump)
         # Живой бюджет видит и вызовы после последнего чекпойнта (шаг, прерванный «Стопом»);
         # без живой задачи (пауза пережила рестарт) расход берётся из чекпойнта.
         budget = budget_from(config)

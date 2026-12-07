@@ -43,6 +43,7 @@ from core.app.agent.contracts import Tool, ToolCall, ToolContext
 from core.app.agent.events import AgentEvent, RunObserver, node_event
 from core.app.agent.executor import step_node
 from core.app.agent.judge import JudgeSpec, JudgeVerdict, judge_node, judge_step_call
+from core.app.agent.outbound import check_outbound_text
 from core.app.agent.planner import planner_node
 from core.app.agent.replanner import replan_node
 from core.app.agent.state import (
@@ -272,9 +273,16 @@ def _confirmation_card(pending: dict[str, Any], state: AgentState) -> dict[str, 
 
 
 def apply_edits(
-    action: str, params: dict[str, Any], edits: Any
+    action: str,
+    params: dict[str, Any],
+    edits: Any,
+    *,
+    observer: RunObserver | None = None,
 ) -> tuple[dict[str, Any], list[str]]:
-    """Правки человека поверх параметров карточки: белый список полей, пустые и те же — мимо."""
+    """Правки человека поверх параметров карточки: белый список полей, пустые и те же — мимо.
+
+    Текст письма проверяется так же, как карточка: человек может вставить чужую ссылку.
+    """
     merged = dict(params)
     changed: list[str] = []
     if not isinstance(edits, dict):
@@ -284,6 +292,10 @@ def apply_edits(
         if key not in allowed or not isinstance(value, str):
             continue
         text = value.strip()
+        if key == "cover_note":
+            text = check_outbound_text(
+                text, where="edits.cover_note", observer=observer, node="confirm"
+            )
         if text and text != str(params.get(key, "")).strip():
             merged[key] = text
             changed.append(key)
@@ -314,7 +326,9 @@ def confirm_node(base_context: ToolContext, observer: RunObserver | None, *, pau
     останавливается, состояние лежит в чекпойнте, менеджер запуска ждёт решения.
     «Да» — резюм с тем же чекпойнта: узел выполняет действие и дописывает наблюдение
     (последнее наблюдение — уже про результат действия, чек закроет шаг). «Да» с правкой —
-    то же действие с текстом человека (`EDITABLE_PARAMS`). «Нет» — наблюдение с ошибкой:
+    то же действие с текстом человека (`EDITABLE_PARAMS`). Перед карточкой, перед правкой
+    и перед выполнением код вырезает чужие ссылки в письме (`check_outbound_text`):
+    работодателю уходит домен текстом, не адрес. «Нет» — наблюдение с ошибкой:
     шаг останется открытым, агент перестроится.
 
     Режим «подтверждать автоматически» (OQ-8, `auto_confirm` в состоянии): паузы нет,
@@ -334,10 +348,22 @@ def confirm_node(base_context: ToolContext, observer: RunObserver | None, *, pau
             return {}
         step_id = str(pending.get("step_id") or state.get("current_step_id") or "s?")
         index = int(pending.get("index") or state.get("steps_taken") or 1)
-        card = _confirmation_card(pending, state)
+        params_in = dict(pending.get("params") or {})
+        note = params_in.get("cover_note")
+        if isinstance(note, str):
+            # Без журнала: interrupt поднимает узел с начала, и второй проход не должен
+            # писать событие ещё раз. Журнал — один раз, ниже.
+            params_in["cover_note"] = check_outbound_text(note, where="cover_note", report=False)
+
+        def _journal_cover_note() -> None:
+            if isinstance(note, str):
+                check_outbound_text(note, where="cover_note", observer=observer, node="confirm")
+
+        card = _confirmation_card({**pending, "params": params_in}, state)
         action = str(card["action"])
         if auto:
             # Тот же номер, что на карточке события: идемпотентность вызова привязана к нему.
+            _journal_cover_note()
             decision: Any = {"approved": True, "action_id": card["action_id"]}
             if observer is not None:
                 observer.emit(
@@ -349,12 +375,17 @@ def confirm_node(base_context: ToolContext, observer: RunObserver | None, *, pau
                 )
         else:
             # Событие confirmation_resolved отдаёт менеджер запусков сразу после решения —
-            # узел его не дублирует (второй проход узла после резюма).
-            decision = interrupt(card)
+            # узел его не дублирует (второй проход узла после резюма). Ссылку журналим
+            # только на первом проходе: повтор после «да» сюда не заходит.
+            try:
+                decision = interrupt(card)
+            except GraphInterrupt:
+                _journal_cover_note()
+                raise
         approved = bool(decision.get("approved"))
         if approved:
             params, edited = apply_edits(
-                action, dict(pending.get("params") or {}), decision.get("edits")
+                action, params_in, decision.get("edits"), observer=observer
             )
             # Человек сказал «да» (или включён автоподтверждатель): выполнить действие с
             # автоподтверждением. Тот же ToolContext → общие submissions, идемпотентность
@@ -446,12 +477,16 @@ def derive_stop_reason(state: AgentState, limits: RunLimits) -> Any:
     return "answered"
 
 
-def finalize_node(limits: RunLimits) -> Any:
-    """Узел `finalize`: ответ по цели или честный частичный результат (критерий A-1)."""
+def finalize_node(limits: RunLimits, observer: RunObserver | None = None) -> Any:
+    """Узел `finalize`: ответ по цели или честный частичный результат (критерий A-1).
+
+    Перед клиентом ссылки проверяет код: чужой домен остаётся текстом, картинка не уходит.
+    """
 
     def _finalize(state: AgentState) -> dict[str, Any]:
         stop = state.get("stop_reason") or derive_stop_reason(state, limits)
         answer = state.get("answer") or _compose_answer(state, stop)
+        answer = check_outbound_text(answer, where="answer", observer=observer, node="finalize")
         return {"answer": answer, "stop_reason": stop}
 
     return _finalize
@@ -486,17 +521,19 @@ def _compose_answer(state: AgentState, stop: str) -> str:
     return "\n\n".join(lines)
 
 
-def cancelled_answer(state: AgentState | dict[str, Any]) -> str:
+def cancelled_answer(
+    state: AgentState | dict[str, Any], *, observer: RunObserver | None = None
+) -> str:
     """Частичный итог остановленного запуска (A-9): что удалось, что осталось, чего не сделали.
 
     Состояние — последний чекпойнт: узел, который шёл в момент «Стоп», в него не попал.
-    Действие, ждавшее подтверждения, явно названо невыполненным.
+    Действие, ждавшее подтверждения, явно названо невыполненным. Ссылки — как в финале.
     """
     text = _compose_answer(state, "cancelled")  # type: ignore[arg-type]
     pending = state.get("pending_action") or {}
     if pending.get("action"):
         text += f"\n\nДействие не выполнено: {pending['action']} (ждало подтверждения)."
-    return text
+    return check_outbound_text(text, where="answer", observer=observer, node="finalize")
 
 
 def route_after_plan(state: AgentState) -> Literal["step", "finalize"]:
@@ -741,7 +778,7 @@ def build_agent_graph(
         "judge",
         _observed_node("judge", judge_node(deps.judge_final, limits, observer), observer),
     )
-    graph.add_node("finalize", finalize_node(limits))
+    graph.add_node("finalize", finalize_node(limits, observer))
     graph.add_edge(START, "plan")
     graph.add_conditional_edges(
         "plan",

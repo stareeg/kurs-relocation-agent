@@ -280,6 +280,17 @@ function toLogRow(ev: AgentEvent): LogRow | null {
       return { id: ev.id, kind: "info", title: "Запуск остановлен кнопкой «Стоп»" }
     case "failed":
       return { id: ev.id, kind: "tool-error", title: "Запуск упал", detail: typeof p.error === "string" ? p.error : undefined }
+    case "outbound_redacted": {
+      const domains = Array.isArray(p.domains)
+        ? p.domains.filter((d): d is string => typeof d === "string").join(", ")
+        : ""
+      return {
+        id: ev.id,
+        kind: "info",
+        title: "Убрал внешнюю ссылку",
+        detail: domains || undefined,
+      }
+    }
     default:
       return null
   }

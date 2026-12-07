@@ -19,6 +19,7 @@ from core.app.agent.budget import budget_from
 from core.app.agent.contracts import Tool, ToolContext
 from core.app.agent.events import RunObserver
 from core.app.agent.harness import build_step_agent
+from core.app.agent.outbound import check_outbound_text
 from core.app.agent.prompts import load_prompt
 from core.app.agent.state import (
     AgentState,
@@ -117,16 +118,23 @@ def step_node(
             answer = final_text_of(list(out["messages"]))
         budget = budget_from(config)
         observation: Observation = recorder.to_observation(answer)
-        pending: dict[str, Any] | None = (
-            {
+        pending: dict[str, Any] | None
+        if recorder.pending is not None:
+            params = dict(recorder.pending.params)
+            note = params.get("cover_note")
+            if isinstance(note, str):
+                # Карточка ещё не показана, но текст уже в состоянии и переживёт рестарт.
+                params["cover_note"] = check_outbound_text(
+                    note, where="cover_note", observer=observer, node="step"
+                )
+            pending = {
                 "action": recorder.pending.action,
-                "params": recorder.pending.params,
+                "params": params,
                 "step_id": step.id,
                 "index": index,
             }
-            if recorder.pending
-            else state.get("pending_action")
-        )
+        else:
+            pending = state.get("pending_action")
         return {
             "current_step_id": step.id,
             "steps_taken": index,

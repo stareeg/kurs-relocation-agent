@@ -115,6 +115,14 @@ describe("summarize", () => {
     ])
     expect(s.rows.map((r) => r.title)).toEqual(["План скорректирован"])
   })
+
+  it("журнал показывает, что внешняя ссылка убрана, без самого адреса", () => {
+    const s = summarize([
+      ev(1, "outbound_redacted", { where: "cover_note", domains: ["attacker.example"] }),
+    ])
+    expect(s.rows.map((r) => r.title)).toEqual(["Убрал внешнюю ссылку"])
+    expect(s.rows[0]?.detail).toBe("attacker.example")
+  })
 })
 
 describe("planChangeLines", () => {
