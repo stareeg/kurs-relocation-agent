@@ -106,13 +106,12 @@ export function QaPage() {
             <div className="min-w-0 flex-1 basis-80 space-y-1">
               <h1 className="text-xl font-semibold text-slate-900">База знаний по странам</h1>
               <p className="max-w-2xl text-sm leading-relaxed text-slate-500">
-                Законы о визах и ВНЖ, налогах для ИП и B2B, банках и разрешениях на работу.
-                Ассистент отвечает цитатами из законов и честно говорит «не знаю», когда ответа в
-                базе нет.
+                Визы и ВНЖ, налоги ИП и B2B, банки, разрешения на работу — ответ с цитатой из закона
+                или «не знаю».
               </p>
             </div>
             <Button asChild variant="outline" size="sm">
-              <Link to="/chat" title="Многошаговая задача с планом и проверкой — в разделе «Агент»">
+              <Link to="/chat" title="План, инструменты и судья — в разделе «Агент»">
                 <MessageSquare />
                 Спросить агента
               </Link>
@@ -249,8 +248,8 @@ export function QaPage() {
             <div className="flex min-h-72 flex-col">
               <EmptyState
                 icon={BookOpen}
-                title="Здесь появится ответ"
-                note="Задайте вопрос по правилам страны — ассистент ответит цитатами из законов, со страницами и ходом поиска."
+                title="Задайте вопрос"
+                note="Ответ придёт с цитатами, страницами закона и схемой поиска."
               />
             </div>
           ) : null}
@@ -293,17 +292,20 @@ function verdictOf(
   label: string
   tone: StatusTone
 } {
-  if (refused) return { label: "не знает: в базе нет ответа", tone: "warn" }
+  if (refused) return { label: "нет в базе", tone: "warn" }
   if (found > 0)
-    return { label: `ответ с цитатами: ${found}`, tone: missing === 0 ? "good" : "bad" }
-  return { label: "ответ без цитат", tone: "bad" }
+    return {
+      label: countLabel(found, ["цитата", "цитаты", "цитат"]),
+      tone: missing === 0 ? "good" : "bad",
+    }
+  return { label: "без цитат", tone: "bad" }
 }
 
 function AnswerCard({ answer, name }: { answer: QaAnswer; name: string }) {
   const found = answer.citations.filter((citation) => citation.found).length
   const verdict = verdictOf(answer.refused, found, answer.citations.length - found)
   return (
-    <article className="flex min-w-0 flex-col gap-3 rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
+    <article className="motion-rise flex min-w-0 flex-col gap-3 rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
       <header className="flex flex-wrap items-center gap-2">
         <h3 className="text-sm font-semibold text-slate-900">{name}</h3>
         <StatusChip tone={verdict.tone}>{verdict.label}</StatusChip>
@@ -314,9 +316,6 @@ function AnswerCard({ answer, name }: { answer: QaAnswer; name: string }) {
       <MarkdownView markdown={answer.text} chat />
       {answer.citations.length ? (
         <div className="flex flex-col gap-2 border-t border-slate-100 pt-3">
-          <h4 className="text-xs font-medium text-slate-500">
-            Цитаты из документов · {answer.citations.length}
-          </h4>
           <ul className="flex flex-col gap-2">
             {answer.citations.map((citation, index) => (
               <CitationLine key={`${citation.quote}-${index}`} citation={citation} />
@@ -355,7 +354,7 @@ function CitationLine({ citation }: { citation: QaCitation }) {
         </span>
         <span className="break-words leading-relaxed text-slate-600">«{citation.quote}»</span>
         {!citation.found ? (
-          <span className="font-medium text-status-bad-fg">Цитаты нет в документах</span>
+          <span className="font-medium text-status-bad-fg">нет в документах</span>
         ) : null}
       </span>
     </li>

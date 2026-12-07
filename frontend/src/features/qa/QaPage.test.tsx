@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react"
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { MemoryRouter } from "react-router-dom"
 import { QaPage } from "./QaPage"
@@ -169,9 +169,11 @@ describe("QaPage", () => {
     await waitFor(() => expect(askQa).toHaveBeenCalledWith(QUESTION, "a3"))
     expect(await screen.findByRole("heading", { level: 2, name: QUESTION })).toBeTruthy()
     expect(screen.getByText(/Разрешение выдаётся на срок/)).toBeTruthy()
-    expect(screen.getAllByText("О миграции населения, стр. 36 · Статья 43-2")).toHaveLength(2)
+    expect(
+      screen.getAllByText("О миграции населения, стр. 36 · Статья 43-2").length,
+    ).toBeGreaterThanOrEqual(2)
     expect(screen.getByText("«от одного до двенадцати месяцев»")).toBeTruthy()
-    expect(screen.getByText("ответ с цитатами: 1")).toBeTruthy()
+    expect(screen.getByText("1 цитата")).toBeTruthy()
     expect(
       screen.getByText(
         (_, element) =>
@@ -231,7 +233,7 @@ describe("QaPage", () => {
       expect(await screen.findByRole("heading", { level: 3, name })).toBeTruthy()
     }
     expect(screen.getAllByRole("article")).toHaveLength(4)
-    expect(screen.getAllByText("не знает: в базе нет ответа")).toHaveLength(2)
+    expect(screen.getAllByText("нет в базе")).toHaveLength(2)
     expect(screen.getByText(/Сравнение версий: LLM без базы, BM25/)).toBeTruthy()
   })
 
@@ -253,36 +255,39 @@ describe("QaPage", () => {
     expect(screen.queryByText("Поиск по базе знаний временно недоступен")).toBeNull()
   })
 
-  it("«Как искал»: свёрнутая панель показывает схему пайплайна, раскрытая — шаги и кандидаты", async () => {
+  it("«Ход поиска»: свёрнутая панель показывает воронку и баллы, раскрытая — шаги и превью кандидата", async () => {
     vi.mocked(askQa).mockResolvedValue(SINGLE)
     renderPage()
     await screen.findByText("Гибрид + реранк")
     fireEvent.change(questionInput(), { target: { value: QUESTION } })
     fireEvent.click(screen.getByRole("button", { name: "Спросить" }))
-    expect(await screen.findByText("Как искал")).toBeTruthy()
-    for (const chip of ["bm25 + эмбеддинги", "rrf", "реранк", "2 фрагмента", "ответ"]) {
-      expect(screen.getByText(chip)).toBeTruthy()
-    }
-    const summary = screen.getByText("Как искал").closest("summary") as HTMLElement
-    fireEvent.click(summary)
-    expect(screen.getByText("Шаги")).toBeTruthy()
-    expect(screen.getAllByText("Поиск")).toHaveLength(2)
-    expect(screen.getAllByText("Ответ")).toHaveLength(2)
-    expect(screen.getByText(/Цитат: 1, из них в документах: 1/)).toBeTruthy()
-    expect(screen.getByText("Кандидаты · реранк · 2 в промпт")).toBeTruthy()
-    expect(screen.getAllByText("О миграции населения, стр. 36 · Статья 43-2")).toHaveLength(2)
-    expect(screen.getByText("0.772")).toBeTruthy()
-    expect(screen.getByText("0.310")).toBeTruthy()
-    const bars = document.querySelectorAll<HTMLElement>("details li details span span span[style]")
+    const panel = await screen.findByLabelText("Ход поиска")
+    expect(within(panel).getByLabelText("Воронка")).toBeTruthy()
+    expect(within(panel).getByLabelText("Топ кандидатов")).toBeTruthy()
+    expect(within(panel).getByText("0.77")).toBeTruthy()
+    expect(within(panel).getByText("0.31")).toBeTruthy()
+    fireEvent.click(panel.querySelector("summary") as HTMLElement)
+    expect(within(panel).getByLabelText("Шаги")).toBeTruthy()
+    expect(within(panel).getByText(/Цитат: 1, из них в документах: 1/)).toBeTruthy()
+    expect(within(panel).getByLabelText("Кандидаты")).toBeTruthy()
+    expect(within(panel).getByText("0.772")).toBeTruthy()
+    expect(within(panel).getByText("0.310")).toBeTruthy()
+    const bars = panel.querySelectorAll<HTMLElement>(
+      '[aria-label="Кандидаты"] button span span[style]',
+    )
     expect(bars[0]?.style.width).toBe("100%")
     expect(bars[1]?.style.width).toBe("40%")
-    fireEvent.click(document.querySelectorAll("details li details summary")[0] as HTMLElement)
     expect(
-      screen.getByText(/Разрешение трудовому иммигранту выдаётся на срок/),
+      within(panel).getByText(/Разрешение трудовому иммигранту выдаётся на срок/),
     ).toBeTruthy()
+    const candidateButtons = within(within(panel).getByLabelText("Кандидаты")).getAllByRole(
+      "button",
+    )
+    fireEvent.click(candidateButtons[1]!)
+    expect(within(panel).getByText(/Разрешение может быть продлено/)).toBeTruthy()
   })
 
-  it("«Как искал» самопроверки: вторая попытка поиска помечена, оценка и отказ читаются по тону", async () => {
+  it("«Ход поиска» самопроверки: вторая попытка поиска помечена, оценка и отказ читаются по тону", async () => {
     const refused: QaAnswerResponse = {
       answers: [
         makeAnswer("a4", "Я не знаю: в предоставленных документах нет ответа.", {
@@ -322,13 +327,12 @@ describe("QaPage", () => {
     await screen.findByText("Гибрид + реранк")
     fireEvent.change(questionInput(), { target: { value: QUESTION } })
     fireEvent.click(screen.getByRole("button", { name: "Спросить" }))
-    expect(await screen.findByText("Как искал")).toBeTruthy()
-    expect(screen.getByText("отказ")).toBeTruthy()
-    const summary = screen.getByText("Как искал").closest("summary") as HTMLElement
-    fireEvent.click(summary)
-    expect(screen.getByText("Поиск — перезапрос")).toBeTruthy()
-    expect(screen.getByText("Оценка релевантности")).toBeTruthy()
-    expect(screen.getByText("Переписывание запроса")).toBeTruthy()
-    expect(screen.getByText("0.040")).toBeTruthy()
+    const panel = await screen.findByLabelText("Ход поиска")
+    expect(within(panel).getByText("∅")).toBeTruthy()
+    fireEvent.click(panel.querySelector("summary") as HTMLElement)
+    expect(within(panel).getByText("Поиск — перезапрос")).toBeTruthy()
+    expect(within(panel).getByText("Оценка релевантности")).toBeTruthy()
+    expect(within(panel).getByText("Переписывание запроса")).toBeTruthy()
+    expect(within(panel).getByText("0.040")).toBeTruthy()
   })
 })

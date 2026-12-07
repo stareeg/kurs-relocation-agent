@@ -70,7 +70,11 @@ ASSISTANT_LABEL = {
     "a3": "A3 Гибрид + реранк",
     "a4": "A4 Самопроверка (CRAG/Self-RAG)",
     "a5": "A5 HyDE + гибрид + реранк",
+    "a6": "A6 Агент (Agentic RAG)¹",
 }
+AGENT_ID = "a6"
+"""Агентная версия — не в `qa.ASSISTANTS` (в интерфейсе «Базы знаний» её нет): граф агента
+живёт в `core/app/agent/`, воркер для бенча — `qa_bench/agent_runner.py`."""
 
 
 # ------------------------------------------------------------------- файлы
@@ -210,6 +214,33 @@ async def cmd_answer(args: argparse.Namespace) -> None:
     if args.min_relevance is not None:
         qa.ASSISTANTS["a4"] = dataclasses.replace(qa.ASSISTANTS["a4"], min_relevance=args.min_relevance)
         print(f"a4 min_relevance = {args.min_relevance}")
+    if args.prompt == "noq":
+        # Тюнинг «промпт с цитатами/без»: подменяем фичу ответа на вариант без требования
+        # дословных цитат (`prompts/relocation/answer_noq.md`). Патч действует на qa-модуль —
+        # `_generate` читает `KB_ANSWER.name` из его пространства имён.
+        from core.platform.llm.registry import LlmFeature, register
+
+        from core.domains.relocation import llm as kb_llm
+
+        noq = register(
+            LlmFeature(
+                name="kb_answer_noq",
+                tier=kb_llm.KB_ANSWER.tier,
+                prompt="prompts/relocation/answer_noq.md",
+                temperature=kb_llm.KB_ANSWER.temperature,
+                max_tokens=kb_llm.KB_ANSWER.max_tokens,
+                budget_ms=kb_llm.KB_ANSWER.budget_ms,
+                reasoning_effort=kb_llm.KB_ANSWER.reasoning_effort,
+            )
+        )
+        qa.KB_ANSWER = noq
+        print("prompt = noq (без дословных цитат)")
+    agent_worker = None
+    if AGENT_ID in [a.strip() for a in args.assistants.split(",") if a.strip()]:
+        from qa_bench.agent_runner import make_agent_worker
+
+        agent_worker = make_agent_worker((await aget_kb()).fragments)
+        print(f"{AGENT_ID}: граф агента собран (инструменты, судья, субагенты)")
     tag = f"__{args.tag}" if args.tag else ""
     for dataset in [d.strip() for d in args.datasets.split(",") if d.strip()]:
         rows = load_dataset(dataset, args.split)
@@ -220,6 +251,13 @@ async def cmd_answer(args: argparse.Namespace) -> None:
             continue
         print(f"{dataset} split={args.split}: {len(rows)} вопросов")
         for assistant in [a.strip() for a in args.assistants.split(",") if a.strip()]:
+            if assistant == AGENT_ID:
+                await _gather(
+                    rows,
+                    agent_worker,
+                    RESULTS / "answers" / f"{assistant}{tag}__{dataset}__{args.split}.jsonl",
+                )
+                continue
             if assistant not in qa.ASSISTANTS:
                 raise SystemExit(f"неизвестный ассистент {assistant}")
             await _gather(
@@ -431,7 +469,7 @@ def assistant_metrics(assistant: str, split: str, tag: str = "") -> dict[str, An
 def write_report(split: str) -> None:
     assistants = sorted(
         {p.name.split("__")[0] for p in (RESULTS / "answers").glob(f"*__*__{split}.jsonl")}
-        & set(qa.ASSISTANTS),
+        & (set(qa.ASSISTANTS) | {AGENT_ID}),
         key=lambda a: (a[0], int(a[1:])),
     )
     rows = [(a, assistant_metrics(a, split)) for a in assistants]
@@ -459,6 +497,14 @@ def write_report(split: str) -> None:
             f"{_num(m['tokens_q'], 0) if 'tokens_q' in m else '—'} | {_num(m['sec_q'], 1) if 'sec_q' in m else '—'} |"
         )
         csv_rows.append({"assistant": assistant, "label": ASSISTANT_LABEL[assistant], **m})
+    if any(assistant == AGENT_ID for assistant, _ in rows):
+        ds1_n = next((m.get("ds1_n") for a, m in rows if a == AGENT_ID), None)
+        ds3_n = next((m.get("ds3_n") for a, m in rows if a == AGENT_ID), None)
+        lines.append(
+            f"\n¹ A6 — агент на подмножестве: DS1 {ds1_n or '—'} и DS3 {ds3_n or '—'} вопросов "
+            "(первые строки test); прочие версии — полные выборки. Цитаты агента сверены с "
+            "материалами его запуска, опорочность — судья по тем же материалам."
+        )
     lines += ["", "## Поиск (DS2): доля запросов, где нужный фрагмент в топ-k", ""]
     lines += [
         "| Поиск | n | Recall@1 | Recall@3 | Recall@5 | Recall@10 | MRR@10 | nDCG@10 |",
@@ -516,6 +562,12 @@ def main() -> int:
     p_answer.add_argument("--concurrency", type=int, default=CONCURRENCY)
     p_answer.add_argument("--top-k", type=int, default=0, help="переопределить TOP_K (тюнинг)")
     p_answer.add_argument("--min-relevance", type=float, default=None, help="порог реранкера для a4 (тюнинг)")
+    p_answer.add_argument(
+        "--prompt",
+        default="",
+        choices=["", "noq"],
+        help="вариант промпта ответа: noq — без требования дословных цитат (тюнинг)",
+    )
     p_answer.add_argument("--tag", default="", help="постфикс имён файлов для тюнинга, напр. thr0")
     p_ret = sub.add_parser("retrieval", help="метрики поиска по DS2")
     p_ret.add_argument("--retrievers", default=",".join(RETRIEVERS))

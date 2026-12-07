@@ -492,7 +492,8 @@ def slide_summary() -> str:
     return section(
         "Сводная таблица (test)",
         table + card,
-        foot="Доли в процентах; судья J1 = correct + 0.5·partial. Полные таблицы и сырые числа — qa_bench/results/summary_test.md и .csv.",
+        foot="Доли в процентах; судья J1 = correct + 0.5·partial. ¹ A6 — агент на подмножестве (DS1 20, DS3 20). "
+        "Полные таблицы и сырые числа — qa_bench/results/summary_test.md и .csv.",
         number=10,
     )
 

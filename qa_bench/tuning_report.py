@@ -222,6 +222,88 @@ def _tokens_over(assistant: str, split: str, datasets: tuple[str, ...], tag: str
     return M.mean([r["tokens_in"] + r["tokens_out"] for r in rows]) if rows else None
 
 
+# ------------------------------------------------------------------ 4. промпт: цитаты
+
+
+def prompt_tables() -> list[str]:
+    """Промпт с дословными цитатами против варианта без них (`--prompt noq --tag noq`)."""
+    rows = []
+    for assistant in ("a3", "a4"):
+        if not (RESULTS / "answers" / _stem(assistant, "ds1", SPLIT, "noq")).is_file():
+            continue
+        base, noq = assistant_metrics(assistant, SPLIT), assistant_metrics(assistant, SPLIT, "noq")
+        if base.get("ds1_gold_in") is None or noq.get("ds1_gold_in") is None:
+            continue
+        judge = (
+            f"{pct(base['ds1_judge'])} / {pct(noq['ds1_judge'])}"
+            if base.get("ds1_judge") is not None and noq.get("ds1_judge") is not None
+            else "— / —"
+        )
+        faith = (
+            f"{pct(base['ds1_faith'])} / {pct(noq['ds1_faith'])}"
+            if base.get("ds1_faith") is not None and noq.get("ds1_faith") is not None
+            else "— / —"
+        )
+        rows.append(
+            [
+                ASSISTANT_LABEL[assistant],
+                judge,
+                f"{pct(base['ds1_gold_in'])} / {pct(noq['ds1_gold_in'])}",
+                faith,
+                f"{pct(base['ds1_cite'])} / {pct(noq['ds1_cite'])}",
+                f"{num(base['tokens_q'], 0)} / {num(noq['tokens_q'], 0)}",
+            ]
+        )
+    if not rows:
+        return []
+    return [
+        "### 4. Промпт ответа — дословные цитаты против пересказа, DS1-dev",
+        "",
+        "Вариант `noq` — тот же промпт без требования цитат в «ёлочках» (`answer_noq.md`): модель отвечает своими словами. "
+        "Без «ёлочек» проверять адрес факта кодом нечем; «цитаты в док.» на noq завышены (пустой список цитат даёт "
+        "precision 1). Судья на noq не гоняли — смотрим эталон в ответе.",
+        "",
+        *table(
+            [
+                "Версия",
+                "DS1 судья (цитаты / без)",
+                "эталон в ответе",
+                "опорочность",
+                "цитаты в док.",
+                "токены/вопрос",
+            ],
+            rows,
+        ),
+    ]
+
+
+# ------------------------------------------------------------------ 5. размер фрагмента
+
+
+def chunk_tables() -> list[str]:
+    """Статья целиком против порезанных фрагментов (hybrid + реранк, DS2-dev)."""
+    base_records = _read_jsonl(RESULTS / "retrieval" / f"hybrid_rerank__{SPLIT}.jsonl")
+    split_records = _read_jsonl(RESULTS / "retrieval" / f"hybrid_rerank__split__{SPLIT}.jsonl")
+    if not split_records:
+        return []
+    summaries = [retrieval_summary(records) for records in (base_records, split_records) if records]
+    labels = ["статья целиком (медиана 528 ток.)", "порезано > 400 пополам (медиана ~300)"]
+    keys = ("recall@1", "recall@3", "recall@5", "recall@10", "mrr@10", "ndcg@10")
+    rows = [
+        [label] + [num(s["all"][k]) if k in ("mrr@10", "ndcg@10") else pct(s["all"][k]) for k in keys]
+        for label, s in zip(labels, summaries, strict=False)
+    ]
+    return [
+        "### 5. Размер фрагмента — статья целиком против порезанных, DS2-dev",
+        "",
+        "Длинные статьи (> 400 токенов, 63% базы) разрезаны на ~равные части по предложениям с перекрытием ~80 токенов; "
+        "эмбеддинги частей свежие, поиск тот же гибрид + реранк. Gold — исходная статья: найденная дочерняя часть "
+        "засчитывается как найденная статья.",
+        "",
+        *table(["Фрагменты", "Recall@1", "Recall@3", "Recall@5", "Recall@10", "MRR@10", "nDCG@10"], rows),
+    ]
+
+
 # ------------------------------------------------------------------ главная таблица
 
 
@@ -284,6 +366,54 @@ def summary_table(retrieval: dict[str, Any]) -> list[str]:
         strong = [(b, k) for a, b, k in pairs if a in ("a3", "a4")]
         decision = TOPK_DECISION(weak, strong)[len("5 — как в продукте: ") :]
         why.append(f"- **Фрагментов в промпте.** {decision[0].upper() + decision[1:]}.")
+    noq_pairs = []
+    for a in ("a3", "a4"):
+        if not (RESULTS / "answers" / _stem(a, "ds1", SPLIT, "noq")).is_file():
+            continue
+        base, noq = assistant_metrics(a, SPLIT), assistant_metrics(a, SPLIT, "noq")
+        if base.get("ds1_gold_in") is not None and noq.get("ds1_gold_in") is not None:
+            noq_pairs.append((a, base, noq))
+    if noq_pairs:
+        short = {a: ASSISTANT_LABEL[a].split(" ", 1)[0] for a, _, _ in noq_pairs}
+        gold_cells = ", ".join(
+            f"{short[a]} {pct(b['ds1_gold_in'])}→{pct(k['ds1_gold_in'])}" for a, b, k in noq_pairs
+        )
+        rows.append(
+            [
+                "Промпт: дословные цитаты (DS1)",
+                "с цитатами / без",
+                f"эталон в ответе {gold_cells}",
+                "с цитатами — как в продукте",
+            ]
+        )
+        noq_why = [
+            f"{short[a]} {pct(b['ds1_gold_in'])}→{pct(k['ds1_gold_in'])}" for a, b, k in noq_pairs
+        ]
+        why.append(
+            f"- **Промпт с цитатами.** Без требования «ёлочек» эталон в ответе падает "
+            f"({', '.join(noq_why)}), а проверять адрес факта кодом становится нечем — оставляем цитаты."
+        )
+    split_records = _read_jsonl(RESULTS / "retrieval" / f"hybrid_rerank__split__{SPLIT}.jsonl")
+    base_records = _read_jsonl(RESULTS / "retrieval" / f"hybrid_rerank__{SPLIT}.jsonl")
+    if split_records and base_records:
+        base_all = retrieval_summary(base_records)["all"]
+        split_all = retrieval_summary(split_records)["all"]
+        base_r5, split_r5 = base_all["recall@5"], split_all["recall@5"]
+        delta = (split_r5 - base_r5) * 100
+        rows.append(
+            [
+                "Размер фрагмента (DS2)",
+                "статья целиком / пополам при > 400 ток.",
+                f"Recall@5 {pct(base_r5)} / {pct(split_r5)}",
+                "статья целиком — как в продукте",
+            ]
+        )
+        why.append(
+            f"- **Размер фрагмента.** Порезка длинных статей пополам даёт {delta:+.0f} п.п. Recall@5, "
+            f"но теряет точность топ-выдачи (Recall@1 {pct(base_all['recall@1'])} → "
+            f"{pct(split_all['recall@1'])}, MRR {num(base_all['mrr@10'])} → {num(split_all['mrr@10'])}) "
+            "и адрес цитаты; оставляем статью целиком."
+        )
     return [
         "# Тюнинг на dev",
         "",
@@ -303,17 +433,12 @@ def main() -> None:
     parts = [*summary_table(retrieval), ""]
     if r_lines:
         parts += [*r_lines, ""]
-    for block in (threshold_tables(), topk_tables()):
+    for block in (threshold_tables(), topk_tables(), prompt_tables(), chunk_tables()):
         if block:
             parts += [*block, ""]
     parts += [
         "### Что решили без отдельного прогона",
         "",
-        "- Размер фрагмента: статья закона целиком (100–700 токенов), длинные — по абзацам с перекрытием ~80 токенов. "
-        "Окна 300/500 численно не сравнивали — статья самодостаточна и совпадает с адресом цитаты (закон, страница), "
-        "а после реранка Recall@5 84% на dev и 83% на test.",
-        "- Промпт требует дословные цитаты в «ёлочках»: иначе адрес цитаты не проверить кодом. 83% цитат находятся "
-        "подстрокой в выданных фрагментах; ответ с чужими цитатами перезапускается один раз с замечанием (шаг `self_check`).",
         "- RRF без реранка не лучше dense по топ-5 (Recall@5 68% против 62% на dev, 66% против 69% на test): сливать "
         "выдачи имеет смысл только вместе с реранком, который и даёт основной прирост (+16 п.п.).",
         "- Перефраз — самый трудный тип запроса для любого поиска (Recall@5 после реранка 71% против 98% у дословного "

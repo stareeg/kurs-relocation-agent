@@ -38,7 +38,7 @@ export function pipelineOf(assistant: string, topCount: number, refused: boolean
   } else {
     stages.push({
       id: "search",
-      label: "Поиск",
+      label: "Каналы",
       rows: [`BM25 · ${PIPELINE_CANDIDATES}`, `эмбеддинги · ${PIPELINE_CANDIDATES}`],
     })
     stages.push({ id: "rrf", label: "RRF", count: PIPELINE_CANDIDATES })
