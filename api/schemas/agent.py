@@ -71,6 +71,7 @@ class AgentSettingsOut(BaseModel):
     """Настройки агента аккаунта: режим подтверждения действий (OQ-8)."""
 
     confirm_mode: Literal["ask", "auto"]
+    approval_required: bool = False
 
 
 class AgentSettingsIn(BaseModel):

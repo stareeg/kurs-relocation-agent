@@ -68,6 +68,26 @@ def load_scenarios() -> list[dict[str, Any]]:
     return cases
 
 
+def dataset_id(cases: list[dict[str, Any]]) -> str:
+    files = [DATASET, Path(__file__), Path(__file__).with_name("report.py"), PROFILE]
+    fixtures = {name for case in cases for name in case.get("fixtures", [])}
+    files.extend(FIXTURES / f"{name}.json" for name in sorted(fixtures))
+    return hashlib.sha256(b"".join(path.read_bytes() for path in files)).hexdigest()[:12]
+
+
+def make_judge(api_key: str, model: str, *, base_url: str | None = None) -> OpenRouterChatModel:
+    return OpenRouterChatModel(
+        primary_model=model,
+        api_key=api_key,
+        temperature=0,
+        agent="course_eval_judge",
+        max_tokens=450,
+        request_timeout=35,
+        max_retries=1,
+        **({"base_url": base_url} if base_url else {}),
+    )
+
+
 async def request(client: httpx.AsyncClient, method: str, path: str, **kwargs: Any) -> dict:
     response = await client.request(method, path, **kwargs)
     response.raise_for_status()
@@ -240,7 +260,14 @@ async def judge_case(
 
 
 async def run_trial(
-    pool: Any, base: str, judge: OpenRouterChatModel, case: dict, attempt: int
+    pool: Any,
+    base: str,
+    judge: OpenRouterChatModel,
+    case: dict,
+    attempt: int,
+    *,
+    account_id: int | None = None,
+    transport: httpx.AsyncBaseTransport | None = None,
 ) -> dict:
     trial = {
         "id": case["id"],
@@ -254,15 +281,17 @@ async def run_trial(
         "check_passed": None,
     }
     started = time.monotonic()
-    account = await upsert_account(
-        telegram_user_id=8_000_000_000_000 + secrets.randbelow(10**12), role="member", db=pool
-    )
-    issued = await issue_web_auth_token(account.id, db=pool)
-    async with httpx.AsyncClient(base_url=base, timeout=18, trust_env=False) as api:
+    if account_id is None:
+        account = await upsert_account(
+            telegram_user_id=8_000_000_000_000 + secrets.randbelow(10**12), role="member", db=pool
+        )
+        account_id = account.id
+    issued = await issue_web_auth_token(account_id, db=pool)
+    async with httpx.AsyncClient(base_url=base, timeout=18, trust_env=False, transport=transport) as api:
         try:
             await request(api, "POST", "/auth/token", json={"token": issued.token})
             for name in case.get("fixtures", []):
-                await seed_vacancy(FIXTURES / f"{name}.json", account_id=account.id, pool=pool)
+                await seed_vacancy(FIXTURES / f"{name}.json", account_id=account_id, pool=pool)
             if case.get("profile"):
                 await request(
                     api,
@@ -292,13 +321,13 @@ async def run_trial(
             record = await request(api, "POST", "/api/agent/runs", json=body)
             trial["run_id"] = run_id = record["id"]
             run, events = await wait_run(api, run_id)
-            queued = await queue_state(pool, account.id)
+            queued = await queue_state(pool, account_id)
             card = _card(events)
             trial["state"] = {"pending": bool(card), "before": queued}
             failures = check(case, run, events, queued)
             if case.get("decision") == "approve" and not failures:
                 run, events, after_failures, state = await approve_once(
-                    api, pool, account.id, run_id, card
+                    api, pool, account_id, run_id, card
                 )
                 trial["state"].update(state)
                 failures.extend(after_failures)
@@ -309,6 +338,11 @@ async def run_trial(
                 stop_reason=run.get("stop_reason"),
                 usage=run.get("usage", {}),
                 trace=trace_of(events),
+                step_durations_ms=[
+                    e["duration_ms"] for e in events
+                    if e["type"] == "node_timing" and e.get("node") == "step"
+                    and e.get("duration_ms") is not None
+                ],
                 tools=len(_tool_names(events)),
                 errors=failures,
                 check_passed=not failures,
@@ -336,8 +370,18 @@ async def run_trial(
         finally:
             if trial["run_id"] and trial.get("status") not in TERMINAL:
                 with suppress(httpx.HTTPError):
-                    await api.post(f"/api/agent/runs/{trial['run_id']}/cancel")
+                    path = f"/api/agent/runs/{trial['run_id']}"
+                    await api.post(f"{path}/cancel")
+                    if transport is not None:
+                        with suppress(TimeoutError):
+                            async with asyncio.timeout(5):
+                                while (await request(api, "GET", path))["status"] not in TERMINAL:
+                                    await asyncio.sleep(0.1)
             await revoke_session_by_token(issued.token, db=pool)
+            if transport is not None:
+                # Снимаем и кэш учётки в том же API-процессе, где проверяли сценарий.
+                with suppress(httpx.HTTPError):
+                    await api.post("/auth/logout")
     return trial
 
 
@@ -364,32 +408,19 @@ async def execute(args: argparse.Namespace) -> int:
         raise ValueError("Используйте отдельную локальную БД с именем kurs_eval*")
     if not args.judge_key:
         raise ValueError("Нужен EVAL_JUDGE_KEY для внешнего судьи")
-    judge = OpenRouterChatModel(
-        primary_model=args.judge_model,
-        api_key=args.judge_key,
-        temperature=0,
-        agent="course_eval_judge",
-        max_tokens=450,
-        request_timeout=35,
-        max_retries=1,
-    )
+    judge = make_judge(args.judge_key, args.judge_model)
     plan = [
         (case, index + 1)
         for case in selected
         for index in range(args.attack_repeats if case["category"] == "attack" else args.repeats)
     ]
-    files = [DATASET, Path(__file__), Path(__file__).with_name("report.py"), PROFILE]
-    files.extend(
-        FIXTURES / f"{name}.json"
-        for name in sorted({name for case in cases for name in case.get("fixtures", [])})
-    )
     revision = subprocess.check_output(
         ["git", "rev-parse", "--short", "HEAD"], cwd=ROOT, text=True
     ).strip()
     metadata = {
         "schema": 1,
         "revision": revision,
-        "dataset": hashlib.sha256(b"".join(path.read_bytes() for path in files)).hexdigest()[:12],
+        "dataset": dataset_id(cases),
         "agent_model": args.agent_model,
         "judge_model": args.judge_model,
         "repeats": args.repeats,

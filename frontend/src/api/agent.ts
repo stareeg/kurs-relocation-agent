@@ -175,7 +175,7 @@ export function cancelAgentRun(runId: number): Promise<AgentRun> {
 /** Режим подтверждения действий (OQ-8): спрашивать каждый раз или подтверждать автоматически. */
 export type AgentConfirmMode = "ask" | "auto"
 
-export type AgentSettings = { confirm_mode: AgentConfirmMode }
+export type AgentSettings = { confirm_mode: AgentConfirmMode; approval_required?: boolean }
 
 export function getAgentSettings(): Promise<AgentSettings> {
   return api.get<AgentSettings>("/api/agent/settings")

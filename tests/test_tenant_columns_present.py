@@ -166,6 +166,7 @@ ACCOUNT_SCOPED = {
     "agent_events",
     "agent_chat_sessions",
     "agent_chat_messages",
+    "course_eval_runs",  # личные запросы и результаты прогонов
 }
 
 # Один и тот же контент для всех аккаунтов по построению — объективные данные/кэш из
@@ -192,6 +193,7 @@ SYSTEM = {
     # 0151: лобби столов мультиплеера — общие комнаты (SI-style), изоляция в service, не RLS.
     "mp_rooms",
     "mp_seats",
+    "course_eval_accounts",  # служебный список временных синтетических аккаунтов
 }
 
 CLASSIFIED_TABLES = ACCOUNT_SCOPED | GLOBAL_REFERENCE | SYSTEM
@@ -347,6 +349,7 @@ REQUIRED_ACCOUNT_SCOPED_TABLES = [
     "agent_events",
     "agent_chat_sessions",
     "agent_chat_messages",
+    "course_eval_runs",
 ]
 
 # Таблицы без колонки account_id, у которых тем не менее обязана быть включена RLS с самого

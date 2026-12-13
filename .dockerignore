@@ -16,7 +16,11 @@ plans/
 resume/
 qa_bench/
 docs/
-tests/
+tests/*
+!tests/data/
+tests/data/*
+!tests/data/dz2_*.json
+!tests/data/injected_vacancy.json
 *.md
 # prompts/ — рантайм-зависимость (core/domains/*/llm.py резолвит пути относительно CWD в
 # контейнере), не dev-only каталог вроде plans/docs/ — не исключать. Большинство файлов внутри

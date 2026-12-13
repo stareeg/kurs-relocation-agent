@@ -56,6 +56,17 @@ async def test_unknown_stored_mode_reads_as_ask(stored: dict) -> None:
         await settings_repo.set_agent_confirm_mode("whatever", account_id=7)
 
 
+def test_required_approval_overrides_existing_auto_mode(stored: dict, monkeypatch) -> None:
+    monkeypatch.setattr(runs_router.get_settings(), "agent_require_approval", True)
+    stored[(7, "agent_confirm_mode")] = "auto"
+    with _client() as client:
+        assert client.get("/api/agent/settings").json() == {
+            "confirm_mode": "ask", "approval_required": True,
+        }
+        assert client.put("/api/agent/settings", json={"confirm_mode": "auto"}).status_code == 409
+    assert stored[(7, "agent_confirm_mode")] == "auto"
+
+
 def test_approval_edit_respects_tool_limits(stored: dict) -> None:
     """Правка короче 40 знаков отвергается на входе, до менеджера запусков."""
     with _client() as client:

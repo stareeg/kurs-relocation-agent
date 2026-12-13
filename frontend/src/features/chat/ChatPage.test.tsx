@@ -52,9 +52,9 @@ function renderChat(initialEntry = "/chat") {
 }
 
 describe("ChatPage — главный экран «Агент» (U-5)", () => {
-  it("пустой экран: приветствие, примеры, один режим ввода, панель «Ход работы» справа", async () => {
+  it("пустой экран: примеры целей без панели запуска", async () => {
     renderChat()
-    expect(screen.getByRole("heading", { name: "Агент по валютной удалёнке" })).toBeTruthy()
+    expect(screen.getByRole("heading", { name: "Валютная удалёнка" })).toBeTruthy()
     expect(screen.getByPlaceholderText("Опишите задачу для агента")).toBeTruthy()
     // Переключателя «Агент / Чат», выбора модели и вложений больше нет.
     expect(screen.queryByRole("button", { name: "Чат" })).toBeNull()
@@ -63,22 +63,9 @@ describe("ChatPage — главный экран «Агент» (U-5)", () => {
     // Колонки диалогов на экране нет (они в меню); на узком экране — кнопка «Диалоги».
     expect(screen.queryByRole("button", { name: "Новый диалог" })).toBeNull()
     expect(screen.getByRole("button", { name: /Диалоги/ })).toBeTruthy()
-    // Панель открыта по умолчанию и честно пустая.
-    const panel = screen.getByRole("complementary", { name: "Ход работы" })
-    expect(panel.textContent).toMatch(/В этом диалоге ещё нет запусков/)
-    // Примеры целей: клик подставляет цель в композер.
-    screen.getByRole("button", { name: /no-such-job/ }).click()
-    expect((await screen.findByDisplayValue(/no-such-job/)) as HTMLTextAreaElement).toBeTruthy()
-  })
-
-  it("панель сворачивается, состояние помнится в localStorage", () => {
-    renderChat()
-    fireEvent.click(screen.getByRole("button", { name: "Свернуть панель «Ход работы»" }))
     expect(screen.queryByRole("complementary", { name: "Ход работы" })).toBeNull()
-    expect(localStorage.getItem("copilot.agent.work-panel")).toBe("0")
-    fireEvent.click(screen.getByRole("button", { name: "Открыть панель «Ход работы»" }))
-    expect(screen.getByRole("complementary", { name: "Ход работы" })).toBeTruthy()
-    expect(localStorage.getItem("copilot.agent.work-panel")).toBe("1")
+    screen.getByRole("button", { name: "Проверить договор" }).click()
+    expect(await screen.findByDisplayValue(/работать по B2B/)).toBeTruthy()
   })
 
   it("режим подтверждения у поля ввода: «Автоматически» — через подтверждение, уходит PUT-ом", async () => {
@@ -106,7 +93,10 @@ describe("ChatPage — главный экран «Агент» (U-5)", () => {
     await vi.waitFor(() =>
       expect(
         calls.some(
-          (c) => c.method === "PUT" && c.url.endsWith("/api/agent/settings") && c.body?.includes('"auto"'),
+          (c) =>
+            c.method === "PUT" &&
+            c.url.endsWith("/api/agent/settings") &&
+            c.body?.includes('"auto"'),
         ),
       ).toBe(true),
     )
@@ -119,22 +109,45 @@ describe("ChatPage — главный экран «Агент» (U-5)", () => {
       vi.fn(async (input: RequestInfo | URL) => {
         const url = String(input)
         if (url.endsWith("/api/agent/chats")) {
-          return json({ items: [{ id: 7, title: "2. Ошибка инструмента", created_at: null, updated_at: null }] })
+          return json({
+            items: [{ id: 7, title: "2. Ошибка инструмента", created_at: null, updated_at: null }],
+          })
         }
         if (url.includes("/api/agent/chats/7/messages")) {
           return json({
-            items: [{ id: 1, session_id: 7, role: "user", content: goal, created_at: "2026-11-16T10:00:00Z" }],
+            items: [
+              {
+                id: 1,
+                session_id: 7,
+                role: "user",
+                content: goal,
+                created_at: "2026-11-16T10:00:00Z",
+              },
+            ],
           })
         }
         if (url.includes("/events/replay")) {
           return json({
             items: [
-              { id: 1, type: "plan_created", payload: { plan: [{ id: "s1", title: "Прочитать условия", status: "done" }] } },
-              { id: 2, type: "step_started", payload: { index: 1, step_id: "s1", title: "Прочитать условия" } },
+              {
+                id: 1,
+                type: "plan_created",
+                payload: { plan: [{ id: "s1", title: "Прочитать условия", status: "done" }] },
+              },
+              {
+                id: 2,
+                type: "step_started",
+                payload: { index: 1, step_id: "s1", title: "Прочитать условия" },
+              },
               {
                 id: 3,
                 type: "tool_called",
-                payload: { step_id: "s1", tool: "read_work_terms", ok: false, error: "вакансия no-such-job не найдена" },
+                payload: {
+                  step_id: "s1",
+                  tool: "read_work_terms",
+                  ok: false,
+                  error: "вакансия no-such-job не найдена",
+                },
               },
               { id: 4, type: "done", payload: { answer: "Вакансии нет в базе." } },
             ],
@@ -169,50 +182,77 @@ describe("ChatPage — главный экран «Агент» (U-5)", () => {
     expect(panel.textContent).toMatch(/Прочитать условия/)
     // Цель уже видна репликой — в карточке не дублируется.
     expect(screen.getAllByText(goal)).toHaveLength(2) // реплика + цель в шапке панели
+    fireEvent.click(screen.getByRole("button", { name: "Свернуть панель «Ход работы»" }))
+    expect(screen.queryByRole("complementary", { name: "Ход работы" })).toBeNull()
+    expect(localStorage.getItem("copilot.agent.work-panel")).toBe("0")
+    fireEvent.click(screen.getByRole("button", { name: "Открыть панель «Ход работы»" }))
+    expect(screen.getByRole("complementary", { name: "Ход работы" })).toBeTruthy()
+    expect(localStorage.getItem("copilot.agent.work-panel")).toBe("1")
   })
 
-  it("старая история из localStorage переносится в серверную сессию (A-3)", { timeout: 20_000 }, async () => {
-    // Первый тест экрана мог выставить флаг «уже переносили» — тест всегда с чистого листа.
-    localStorage.removeItem("copilot.agent-chat.migrated-v2")
-    localStorage.setItem(
-      "copilot.agent-chat.messages",
-      JSON.stringify([
-        { id: "m1", role: "user", content: "Привет", createdAt: 1 },
-        { id: "m2", role: "assistant", content: "Здравствуй", createdAt: 2 },
-      ]),
-    )
-    const stored: { id: number; role: string; content: string; created_at: string | null }[] = []
-    vi.stubGlobal(
-      "fetch",
-      vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
-        const url = String(input)
-        const method = (init?.method ?? "GET").toUpperCase()
-        if (url.endsWith("/api/agent/chats") && method === "GET") {
-          return json({
-            items:
-              stored.length > 0
-                ? [{ id: 7, title: "Диалог из этого браузера", created_at: null, updated_at: null }]
-                : [],
-          })
-        }
-        if (url.endsWith("/api/agent/chats") && method === "POST") {
-          return json({ id: 7, title: "Диалог из этого браузера", created_at: null, updated_at: null })
-        }
-        if (url.includes("/messages") && method === "POST") {
-          const body = JSON.parse(String(init?.body)) as { role: string; content: string }
-          stored.push({ id: stored.length + 1, role: body.role, content: body.content, created_at: null })
-          return json(stored[stored.length - 1])
-        }
-        if (url.includes("/messages") && method === "GET") {
-          return json({ items: stored })
-        }
-        return json({})
-      }),
-    )
-    renderChat()
-    // Цепочка миграции — несколько серверных ходов под нагрузкой CI: даём больше секунды.
-    expect(await screen.findByText("Привет", {}, { timeout: 15_000 })).toBeTruthy()
-    expect(screen.getByText("Здравствуй")).toBeTruthy()
-    expect(screen.getAllByText("Диалог из этого браузера").length).toBeGreaterThan(0)
-  })
+  it(
+    "старая история из localStorage переносится в серверную сессию (A-3)",
+    { timeout: 20_000 },
+    async () => {
+      // Первый тест экрана мог выставить флаг «уже переносили» — тест всегда с чистого листа.
+      localStorage.removeItem("copilot.agent-chat.migrated-v2")
+      localStorage.setItem(
+        "copilot.agent-chat.messages",
+        JSON.stringify([
+          { id: "m1", role: "user", content: "Привет", createdAt: 1 },
+          { id: "m2", role: "assistant", content: "Здравствуй", createdAt: 2 },
+        ]),
+      )
+      const stored: { id: number; role: string; content: string; created_at: string | null }[] = []
+      vi.stubGlobal(
+        "fetch",
+        vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+          const url = String(input)
+          const method = (init?.method ?? "GET").toUpperCase()
+          if (url.endsWith("/api/agent/chats") && method === "GET") {
+            return json({
+              items:
+                stored.length > 0
+                  ? [
+                      {
+                        id: 7,
+                        title: "Диалог из этого браузера",
+                        created_at: null,
+                        updated_at: null,
+                      },
+                    ]
+                  : [],
+            })
+          }
+          if (url.endsWith("/api/agent/chats") && method === "POST") {
+            return json({
+              id: 7,
+              title: "Диалог из этого браузера",
+              created_at: null,
+              updated_at: null,
+            })
+          }
+          if (url.includes("/messages") && method === "POST") {
+            const body = JSON.parse(String(init?.body)) as { role: string; content: string }
+            stored.push({
+              id: stored.length + 1,
+              role: body.role,
+              content: body.content,
+              created_at: null,
+            })
+            return json(stored[stored.length - 1])
+          }
+          if (url.includes("/messages") && method === "GET") {
+            return json({ items: stored })
+          }
+          return json({})
+        }),
+      )
+      renderChat()
+      // Цепочка миграции — несколько серверных ходов под нагрузкой CI: даём больше секунды.
+      expect(await screen.findByText("Привет", {}, { timeout: 15_000 })).toBeTruthy()
+      expect(screen.getByText("Здравствуй")).toBeTruthy()
+      expect(screen.getAllByText("Диалог из этого браузера").length).toBeGreaterThan(0)
+    },
+  )
 })

@@ -35,6 +35,7 @@ import { ONBOARDING_HINT_IDS } from "@/lib/use-onboarding-hints"
 import { useLiveEventInvalidation } from "@/app/use-live-invalidation"
 import type { AuthStatus } from "@/api/auth"
 import { useAuth } from "@/features/auth/auth-context"
+import { useInitJobSources } from "@/features/jobs/use-job-sources"
 import { useAuthStatusQuery } from "@/features/auth/use-auth-status"
 import { isSectionVisible, NAV_SECTION } from "@/features/auth/sections"
 import { isGateOpen, needsTokenLogin } from "@/features/auth/onboarding"
@@ -649,6 +650,7 @@ function FullShell({ isAdmin, authStatus }: { isAdmin: boolean; authStatus: Auth
 
 export function AppShell() {
   const { status } = useAuth()
+  useInitJobSources()
   const { data: authStatus } = useAuthStatusQuery()
   // Гейт (AUTH-1): anon или незавершённый онбординг → серое меню, только «Параметры».
   // Пока статус не загружен (data undefined), считаем гейт открытым — не мигать серым зря.

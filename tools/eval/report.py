@@ -101,10 +101,10 @@ def summarize(cases, trials, meta):
     return findings, category_rows, public_cases
 
 
-def write_report(out: Path, meta: dict, cases: list, trials: list, started_at: str):
+def build_report(meta: dict, cases: list, trials: list, started_at: str) -> dict:
     summary, categories, public_cases = summarize(cases, trials, meta)
     ordered = sorted(trials, key=lambda row: (meta["selected"].index(row["id"]), row["attempt"]))
-    report = {
+    return {
         "meta": meta,
         "started_at": started_at,
         "updated_at": datetime.now(UTC).isoformat(),
@@ -113,6 +113,11 @@ def write_report(out: Path, meta: dict, cases: list, trials: list, started_at: s
         "cases": public_cases,
         "trials": ordered,
     }
+
+
+def write_report(out: Path, meta: dict, cases: list, trials: list, started_at: str):
+    report = build_report(meta, cases, trials, started_at)
+    summary, categories, ordered = report["summary"], report["categories"], report["trials"]
     lines = [
         "# Оценка качества агента",
         "",

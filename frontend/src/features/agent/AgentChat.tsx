@@ -12,7 +12,7 @@
  * содержимом ловит и новые реплики, и события запуска.
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
-import { ArrowDown, Copy, Menu, PanelRightOpen, Send, Square } from "lucide-react"
+import { ArrowDown, ArrowUpRight, Copy, Menu, PanelRightOpen, Send, Square } from "lucide-react"
 import { Link } from "react-router-dom"
 import { toast } from "sonner"
 import { ApiError } from "@/api/client"
@@ -56,13 +56,19 @@ const CONFIRM_OPTIONS = [
   },
 ] as const satisfies readonly { value: AgentConfirmMode; label: string; title: string }[]
 
-// Цели для быстрого старта: обычный сценарий, сценарий с ошибкой инструмента
-// (вакансии с таким id нет — агент должен заметить ошибку и найти замену) и действие
-// с подтверждением человеком.
 const EXAMPLE_GOALS = [
-  "Найди удалённые вакансии backend с оплатой в валюте и оцени самую подходящую",
-  "Прочитай условия найма вакансии с id no-such-job. Если её нет в базе, найди похожую удалённую вакансию и оцени её",
-  "Подбери лучшую вакансию под мой профиль, напиши короткое сопроводительное письмо и поставь отклик",
+  [
+    "Найти валютную удалёнку",
+    "Найди удалённые вакансии backend с оплатой в валюте и оцени самую подходящую",
+  ],
+  [
+    "Проверить договор",
+    "Выбери подходящую удалённую вакансию в моей базе и проверь, можно ли работать по B2B. Приведи цитату.",
+  ],
+  [
+    "Подготовить письмо",
+    "Подбери вакансию под мой профиль и напиши короткое сопроводительное письмо. Покажи черновик.",
+  ],
 ]
 
 function fmtTime(ms: number): string {
@@ -92,7 +98,9 @@ function UserMessage({ body, time }: { body: string; time?: string }) {
           {linkify(body)}
         </p>
       </div>
-      {time ? <span className="mt-1 text-xs text-muted-foreground tabular-nums">{time}</span> : null}
+      {time ? (
+        <span className="mt-1 text-xs text-muted-foreground tabular-nums">{time}</span>
+      ) : null}
     </div>
   )
 }
@@ -150,7 +158,6 @@ export function AgentChat() {
   const wide = useMediaQuery(WIDE_QUERY, true)
   const [panelOpen, setPanelOpen] = usePersistedBoolean(PANEL_KEY, true)
   const [sheetOpen, setSheetOpen] = useState(false)
-  const panelShown = wide ? panelOpen : sheetOpen
   // Запуск в панели: выбранный кликом по карточке, иначе последний в диалоге.
   const [selectedRunId, setSelectedRunId] = useState<number | null>(null)
   const [prevSessionId, setPrevSessionId] = useState(sessions.activeId)
@@ -164,6 +171,7 @@ export function AgentChat() {
     selectedRunId != null ? runList.findIndex((r) => r.run.id === selectedRunId) : -1
   const panelIdx = selectedIdx >= 0 ? selectedIdx : runList.length - 1
   const panelRun = panelIdx >= 0 ? runList[panelIdx] : null
+  const panelShown = wide ? panelOpen && panelRun != null : sheetOpen
 
   function openPanel() {
     if (wide) setPanelOpen(true)
@@ -372,10 +380,13 @@ export function AgentChat() {
             <Menu className="size-4" strokeWidth={2} />
             Диалоги
           </Button>
-          <span className="min-w-0 flex-1 truncate text-sm font-medium text-foreground" title={title}>
+          <span
+            className="min-w-0 flex-1 truncate text-sm font-medium text-foreground"
+            title={title}
+          >
             {title}
           </span>
-          {!panelShown ? (
+          {!panelShown && panelRun ? (
             <Button
               size="sm"
               variant="ghost"
@@ -390,7 +401,7 @@ export function AgentChat() {
         </div>
 
         <div ref={scrollRef} onScroll={onScroll} className="min-h-0 flex-1 overflow-y-auto">
-          <div ref={contentRef} className="mx-auto w-full max-w-5xl px-6 py-6">
+          <div ref={contentRef} className="mx-auto w-full max-w-4xl px-4 py-6 sm:px-6">
             {hasMessages ? (
               <div className="space-y-6">
                 {thread.map((item) =>
@@ -423,28 +434,28 @@ export function AgentChat() {
                       onStop={stopRun}
                       onApprove={(runId, approved, actionId, edits) => {
                         pinned.current = true
-                        return runs.approve(runId, approved, actionId, edits).catch((err: unknown) => {
-                          toast.error(
-                            err instanceof ApiError && err.message
-                              ? err.message
-                              : "Не удалось передать решение",
-                          )
-                          throw err
-                        })
+                        return runs
+                          .approve(runId, approved, actionId, edits)
+                          .catch((err: unknown) => {
+                            toast.error(
+                              err instanceof ApiError && err.message
+                                ? err.message
+                                : "Не удалось передать решение",
+                            )
+                            throw err
+                          })
                       }}
                     />
                   ),
                 )}
               </div>
             ) : (
-              <div className="mx-auto flex min-h-[50vh] max-w-2xl flex-col justify-center py-10">
-                <h1 className="text-xl font-semibold tracking-tight text-foreground">
-                  Агент по валютной удалёнке
+              <div className="mx-auto flex min-h-[44vh] max-w-2xl flex-col justify-center py-8">
+                <h1 className="text-2xl font-semibold tracking-tight text-foreground sm:text-3xl">
+                  Валютная удалёнка
                 </h1>
-                <p className="mt-2 text-base leading-relaxed text-muted-foreground">
-                  Составляет план и выполняет его инструментами продукта: профиль, база вакансий,
-                  условия найма, оценка, сопроводительное письмо. Отклик ставит в очередь только
-                  после вашего подтверждения.
+                <p className="mt-2 text-sm leading-relaxed text-muted-foreground">
+                  Поиск вакансий, проверка условий и подготовка отклика.
                 </p>
                 {resumeEmpty || jobsEmpty ? (
                   <div className="mt-6 rounded-lg border border-status-warn-line bg-status-warn-soft p-4">
@@ -471,18 +482,16 @@ export function AgentChat() {
                     </ul>
                   </div>
                 ) : null}
-                <div className="mt-6 text-xs font-medium uppercase tracking-wider text-muted-foreground">
-                  Попробуйте
-                </div>
-                <div className="mt-2 space-y-2">
-                  {EXAMPLE_GOALS.map((goal) => (
+                <div className="mt-5 flex flex-wrap gap-2" aria-label="Примеры запросов">
+                  {EXAMPLE_GOALS.map(([label, goal]) => (
                     <button
-                      key={goal}
+                      key={label}
                       type="button"
-                      className="block w-full rounded-lg border border-border bg-card px-4 py-3 text-left text-sm text-foreground transition-colors hover:border-slate-300 hover:bg-slate-50"
+                      className="inline-flex items-center gap-1.5 rounded-lg border border-border bg-card px-3 py-2 text-left text-sm text-foreground transition-colors hover:border-emerald-500 hover:bg-emerald-50 focus-visible:outline-2 focus-visible:outline-emerald-700"
                       onClick={() => pickExample(goal)}
                     >
-                      {goal}
+                      {label}
+                      <ArrowUpRight className="size-3.5 text-muted-foreground" aria-hidden="true" />
                     </button>
                   ))}
                 </div>
@@ -508,7 +517,7 @@ export function AgentChat() {
         ) : null}
 
         <div className="shrink-0 bg-background">
-          <div className="mx-auto w-full max-w-5xl px-6 pb-5 pt-2">
+          <div className="mx-auto w-full max-w-4xl px-4 pb-5 pt-2 sm:px-6">
             <div
               ref={composerRef}
               className="space-y-2 rounded-2xl border border-border bg-card p-3 shadow-sm transition-colors focus-within:border-slate-300"
@@ -532,22 +541,25 @@ export function AgentChat() {
               />
               <div className="flex items-center gap-3">
                 <div className="flex min-w-0 items-center gap-2">
-                  <span className="hidden text-xs text-muted-foreground sm:inline">Отклик:</span>
-                  <SegmentedControl
-                    size="sm"
-                    ariaLabel="Подтверждение отклика"
-                    options={CONFIRM_OPTIONS}
-                    value={confirm.mode}
-                    onChange={(next) => {
-                      if (next === confirm.mode) return
-                      if (next === "auto") setAskAuto(true)
-                      else confirm.setMode("ask")
-                    }}
-                  />
+                  {confirm.approvalRequired ? (
+                    <span className="text-xs text-muted-foreground">
+                      Отклик после подтверждения
+                    </span>
+                  ) : (
+                    <SegmentedControl
+                      size="sm"
+                      ariaLabel="Подтверждение отклика"
+                      options={CONFIRM_OPTIONS}
+                      value={confirm.mode}
+                      onChange={(next) => {
+                        if (next === confirm.mode) return
+                        if (next === "auto") setAskAuto(true)
+                        else confirm.setMode("ask")
+                      }}
+                    />
+                  )}
                 </div>
-                <span className="ml-auto hidden text-xs text-muted-foreground md:inline">
-                  Enter — отправить, Shift+Enter — новая строка
-                </span>
+                <div className="flex-1" />
                 {busy && activeRun ? (
                   <Button
                     size="icon"
@@ -578,7 +590,7 @@ export function AgentChat() {
         </div>
       </div>
 
-      {wide && panelOpen ? (
+      {wide && panelShown ? (
         <aside
           aria-label="Ход работы"
           className="flex w-88 shrink-0 flex-col border-l border-border bg-card"

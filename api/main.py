@@ -219,9 +219,20 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
             )
 
     try:
+        if stack is not None:
+            from core.platform.repo.course_evals import recover_after_restart as recover_evaluations
+
+            try:
+                await recover_evaluations()
+            except Exception:
+                logger.exception("Не удалось восстановить историю оценки качества")
         yield
     finally:
         if stack is not None:
+            from api.routers.agent.evaluation import stop_evaluations
+
+            with suppress(Exception):
+                await stop_evaluations()
             with suppress(Exception):
                 from core.app.agent.runs import get_runs_manager
 

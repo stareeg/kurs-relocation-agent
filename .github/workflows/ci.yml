@@ -113,6 +113,11 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      # api-образ: multi-stage (ext-build → uv), extension/dist собирается внутри —
-      # без этого шага GET /api/meta/extension/download отдаёт 409 на проде.
-      - run: docker build -f deploy/Dockerfile .
+      - name: Чистый запуск курса
+        run: |
+          cp deploy/.env.example .env
+          bash deploy/local_up.sh
+          curl --fail --silent --show-error http://localhost:5173/health
+          curl --fail --silent --show-error http://localhost:5173/eval/current/report.json |
+            jq --exit-status '.summary.completed == 49'
+          docker compose --env-file .env -f deploy/compose.yaml exec -T api +            uv run --no-sync python -c 'from tools.eval.run import load_scenarios; assert len(load_scenarios()) == 15'

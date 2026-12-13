@@ -28,6 +28,8 @@ services:
 
   api:
     restart: unless-stopped
+    environment:
+      AGENT_REQUIRE_APPROVAL: ${AGENT_REQUIRE_APPROVAL:-true}
     # Без этого build.args extension/build.mjs получает EXT_API_BASE_URL="" (ARG-дефолт в
     # deploy/Dockerfile) и печёт в .zip localhost:8000 + host_permissions на localhost — друг,
     # скачавший расширение со страницы «Расширение», получал «Failed to fetch» на своей машине,

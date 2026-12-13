@@ -6,7 +6,7 @@ import { applyJobSources } from "@/features/jobs/source-registry"
 /**
  * 7.4 / D2 / D3: подтянуть канон `ALL_JOB_SOURCES` с бэка при старте приложения.
  *
- * Хук вешается один раз на верхнем уровне (App). После успешного `GET /api/meta/sources`
+ * Хук вешается один раз в AppShell. После успешного `GET /api/meta/sources`
  * вызывает `applyJobSources` — реестр `source-registry.ts` обновляется, и все последующие
  * `resolveSourceGroup` используют актуальный перечень с бэка (вместо дефолт-хардкода).
  *

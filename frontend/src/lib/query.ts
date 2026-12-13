@@ -73,6 +73,8 @@ export const queryPersistOptions: Omit<PersistQueryClientOptions, "queryClient">
   dehydrateOptions: {
     // Дефолт библиотеки — только успешные запросы; сохраняем его и отсекаем эфемериду.
     shouldDehydrateQuery: (query) =>
-      query.state.status === "success" && !isEphemeral(query.queryKey),
+      query.state.status === "success" &&
+      query.queryKey[0] !== "course-eval" &&
+      !isEphemeral(query.queryKey),
   },
 }

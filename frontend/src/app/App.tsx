@@ -13,7 +13,6 @@ import { NotFound } from "@/app/NotFound"
 import { SectionRoute } from "@/app/SectionRoute"
 import { AppShell } from "@/app/layout/AppShell"
 import { ROUTE_LOADERS } from "@/app/route-loaders"
-import { useInitJobSources } from "@/features/jobs/use-job-sources"
 
 // Разделы — по разделу на чанк (JS-42): раньше весь SPA (все 9 разделов) грузился одним
 // бандлом при первом заходе на сайт, независимо от того, каким разделом человек пользуется.
@@ -63,7 +62,6 @@ function useNavBreadcrumbs() {
 }
 
 export function App() {
-  useInitJobSources()
   useNavBreadcrumbs()
 
   return (

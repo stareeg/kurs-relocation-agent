@@ -39,6 +39,7 @@ class Settings(BaseSettings):
     # локальная разработка на http://localhost сломалась бы иначе
     # (браузер тихо не ставит Secure-cookie без https). На хостинге за Caddy/TLS — true в .env.
     web_cookie_secure: bool = False
+    agent_require_approval: bool = False
 
     # --- CORS (задача 2.5, подшаг 5) ---
     # Origin фронта (Vite dev по умолчанию) — для /api/* с cookie-сессией.

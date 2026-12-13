@@ -22,6 +22,7 @@ from typing import Any
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import StreamingResponse
 
+from api.config import get_settings
 from api.errors import to_http
 from api.schemas import (
     AgentApprovalIn,
@@ -140,7 +141,7 @@ async def create_agent_run(
             goal=goal,
             session_id=body.session_id,
             history=history,
-            auto_confirm=mode == "auto",
+            auto_confirm=mode == "auto" and not get_settings().agent_require_approval,
             tool_faults=body.tool_faults,
         )
     except DomainError as exc:
@@ -310,20 +311,26 @@ async def cancel_agent_run(
     return run_out(settled or record)
 
 
-@router.get("/settings", response_model=AgentSettingsOut)
+@router.get("/settings", response_model=AgentSettingsOut, response_model_exclude_defaults=True)
 async def get_agent_settings(
     account: AccountContext = Depends(require_account_context),
 ) -> AgentSettingsOut:
     """Настройки агента аккаунта: режим подтверждения действий (OQ-8)."""
+    if get_settings().agent_require_approval:
+        return AgentSettingsOut(confirm_mode="ask", approval_required=True)
     mode = await get_agent_confirm_mode(account_id=account.account_id)
     return AgentSettingsOut(confirm_mode="auto" if mode == "auto" else "ask")
 
 
-@router.put("/settings", response_model=AgentSettingsOut)
+@router.put("/settings", response_model=AgentSettingsOut, response_model_exclude_defaults=True)
 async def put_agent_settings(
     body: AgentSettingsIn, account: AccountContext = Depends(require_account_context)
 ) -> AgentSettingsOut:
     """«Спрашивать каждый раз» / «подтверждать автоматически»; действует на следующие запуски."""
+    if get_settings().agent_require_approval:
+        if body.confirm_mode == "auto":
+            raise HTTPException(409, "На стенде отклики требуют подтверждения.")
+        return AgentSettingsOut(confirm_mode="ask", approval_required=True)
     try:
         await set_agent_confirm_mode(body.confirm_mode, account_id=account.account_id)
     except RuntimeError as exc:

@@ -37,7 +37,12 @@ const view: RunView = {
   ],
   note: null,
   planChanges: [
-    { id: 9, action: "continue", reason: "вакансии нет в базе", changes: ["- s0: Откликнуться сразу"] },
+    {
+      id: 9,
+      action: "continue",
+      reason: "вакансии нет в базе",
+      changes: ["- s0: Откликнуться сразу"],
+    },
   ],
   pendingRebuildReason: null,
   events: [
@@ -91,19 +96,19 @@ describe("AgentWorkPanel", () => {
     const terms = screen.getByRole("button", { name: /Условия найма/ })
     expect(terms.getAttribute("aria-expanded")).toBe("true")
     expect(screen.getByText("вакансия no-such-job не найдена")).toBeTruthy()
-    expect(screen.getByRole("button", { name: /Поиск вакансий/ }).getAttribute("aria-expanded")).toBe(
-      "false",
-    )
+    expect(
+      screen.getByRole("button", { name: /Поиск вакансий/ }).getAttribute("aria-expanded"),
+    ).toBe("false")
   })
 
-  it("вакансии запуска с баллом агента, клик открывает карточку; память — пустая с нулём", () => {
+  it("вакансии запуска с баллом агента, клик открывает карточку", () => {
     const onOpen = vi.fn()
     render(<AgentWorkPanel view={view} vacancies={vacancies} onOpenVacancy={onOpen} />)
     expect(screen.queryByText("Не из этого запуска")).toBeNull()
     expect(screen.getByText("88")).toBeTruthy()
     fireEvent.click(screen.getByRole("button", { name: /Python Developer/ }))
     expect(onOpen).toHaveBeenCalledWith("demo-102")
-    expect(screen.getByText(/Агент пока не запоминает факты/)).toBeTruthy()
+    expect(screen.queryByRole("button", { name: /Память/ })).toBeNull()
   })
 
   it("расход: шаги, вызовы и токены из пределов, цена с условной частью GLM", () => {
@@ -139,11 +144,11 @@ describe("AgentWorkPanel", () => {
     expect(screen.getByText(/Токены и цена этого запуска не записаны/)).toBeTruthy()
   })
 
-  it("без запуска — пустое состояние, секции с нулём; свернуть панель", () => {
+  it("без запуска — лаконичное пустое состояние, панель сворачивается", () => {
     const onClose = vi.fn()
     render(<AgentWorkPanel view={null} onClose={onClose} />)
-    expect(screen.getByText(/В этом диалоге ещё нет запусков/)).toBeTruthy()
-    expect(screen.getByText("Агент ещё не открывал вакансии.")).toBeTruthy()
+    expect(screen.getByText("В диалоге пока нет запусков.")).toBeTruthy()
+    expect(screen.queryByRole("button", { name: /Вакансии|Инструменты|Расход/ })).toBeNull()
     fireEvent.click(screen.getByRole("button", { name: "Свернуть панель «Ход работы»" }))
     expect(onClose).toHaveBeenCalledTimes(1)
   })

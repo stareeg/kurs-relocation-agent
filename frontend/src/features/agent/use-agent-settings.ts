@@ -31,5 +31,10 @@ export function useAgentSettings() {
     onSettled: () => void qc.invalidateQueries({ queryKey: KEY }),
   })
   const mode: AgentConfirmMode = query.data?.confirm_mode === "auto" ? "auto" : "ask"
-  return { mode, setMode: mutation.mutate, ready: query.isSuccess }
+  return {
+    mode,
+    setMode: mutation.mutate,
+    ready: query.isSuccess,
+    approvalRequired: query.data?.approval_required === true,
+  }
 }

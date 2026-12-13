@@ -23,11 +23,6 @@ import {
 } from "./run-summary"
 import { useNow } from "./use-now"
 
-// Правая панель «Ход работы» (U-5, раскладка Claude Cowork): подробности выбранного запуска —
-// план с прогрессом и снятыми шагами, вакансии запуска с баллом, вызовы по инструментам с
-// ошибками, расход против пределов (E-9), память агента (с M-1) и полный журнал событий.
-// В ленте остаётся только компактная карточка. Пустые секции показываются с нулём, а не прячутся.
-
 function PanelSection({
   title,
   count,
@@ -51,7 +46,10 @@ function PanelSection({
         onClick={() => setOpen(!open)}
       >
         <ChevronRight
-          className={cn("size-3.5 shrink-0 text-muted-foreground transition-transform", open && "rotate-90")}
+          className={cn(
+            "size-3.5 shrink-0 text-muted-foreground transition-transform",
+            open && "rotate-90",
+          )}
           strokeWidth={2}
         />
         <span className="text-xs font-medium uppercase tracking-wider text-muted-foreground">
@@ -92,7 +90,10 @@ function ToolRow({ stat, vacancies }: { stat: ToolStat; vacancies?: Map<string, 
           </span>
         ) : null}
         <ChevronRight
-          className={cn("size-3.5 shrink-0 text-muted-foreground transition-transform", open && "rotate-90")}
+          className={cn(
+            "size-3.5 shrink-0 text-muted-foreground transition-transform",
+            open && "rotate-90",
+          )}
           strokeWidth={2}
         />
       </button>
@@ -109,7 +110,10 @@ function ToolRow({ stat, vacancies }: { stat: ToolStat; vacancies?: Map<string, 
               {call.ok ? (
                 <Check className="mt-px size-3 shrink-0 text-status-strong-fg" strokeWidth={2} />
               ) : (
-                <AlertTriangle className="mt-px size-3 shrink-0 text-status-bad-fg" strokeWidth={2} />
+                <AlertTriangle
+                  className="mt-px size-3 shrink-0 text-status-bad-fg"
+                  strokeWidth={2}
+                />
               )}
               <span
                 className={cn(
@@ -138,11 +142,14 @@ function BudgetSection({ budget }: { budget: RunBudgetView }) {
       <dl className="space-y-2.5">
         {meters.map((m) => {
           const value = m.key === "tokens" ? formatTokens(m.used) : String(m.used)
-          const limit = m.limit != null ? (m.key === "tokens" ? formatTokens(m.limit) : String(m.limit)) : null
+          const limit =
+            m.limit != null ? (m.key === "tokens" ? formatTokens(m.limit) : String(m.limit)) : null
           return (
             <div key={m.key} className="space-y-1">
               <div className="flex items-baseline justify-between gap-3 text-sm">
-                <dt className={cn("text-muted-foreground", m.hit && "text-status-warn-fg")}>{m.label}</dt>
+                <dt className={cn("text-muted-foreground", m.hit && "text-status-warn-fg")}>
+                  {m.label}
+                </dt>
                 <dd className={cn("tabular-nums text-foreground", m.hit && "text-status-warn-fg")}>
                   {value}
                   {limit ? <span className="text-muted-foreground"> из {limit}</span> : null}
@@ -158,7 +165,8 @@ function BudgetSection({ budget }: { budget: RunBudgetView }) {
               ) : null}
               {m.key === "tokens" && budget.recorded ? (
                 <p className="text-xs text-muted-foreground tabular-nums">
-                  прочитал {formatTokens(budget.tokensIn)} · написал {formatTokens(budget.tokensOut)}
+                  прочитал {formatTokens(budget.tokensIn)} · написал{" "}
+                  {formatTokens(budget.tokensOut)}
                 </p>
               ) : null}
             </div>
@@ -167,13 +175,17 @@ function BudgetSection({ budget }: { budget: RunBudgetView }) {
         <div className={cn("space-y-1", !budget.recorded && "hidden")}>
           <div className="flex items-baseline justify-between gap-3 text-sm">
             <dt className="text-muted-foreground">Цена</dt>
-            <dd className="tabular-nums text-foreground">{budget.recorded ? formatUsd(budget.cost) : "—"}</dd>
+            <dd className="tabular-nums text-foreground">
+              {budget.recorded ? formatUsd(budget.cost) : "—"}
+            </dd>
           </div>
           {budget.costSelfHosted > 0 ? (
             <p className="text-xs text-muted-foreground">
               Из неё {formatUsd(budget.costSelfHosted)} условно: GLM работает на нашей ВМ, цена по
               прайсу OpenRouter.
-              {budget.costPaid > 0 ? ` Оплачено в OpenRouter: ${formatUsd(budget.costPaid)}.` : null}
+              {budget.costPaid > 0
+                ? ` Оплачено в OpenRouter: ${formatUsd(budget.costPaid)}.`
+                : null}
             </p>
           ) : budget.cost > 0 ? (
             <p className="text-xs text-muted-foreground">Оплачено в OpenRouter.</p>
@@ -295,45 +307,47 @@ export function AgentWorkPanel({
             <p className="line-clamp-3 text-sm text-foreground" title={view.run.goal}>
               {view.run.goal}
             </p>
-            {summary.understanding ? (
-              <p className="line-clamp-2 text-xs text-muted-foreground" title={summary.understanding}>
-                <span className="font-medium">Как понял цель:</span> {summary.understanding}
+            {summary.understanding && (
+              <p
+                className="line-clamp-2 text-xs text-muted-foreground"
+                title={summary.understanding}
+              >
+                {summary.understanding}
               </p>
-            ) : null}
+            )}
           </div>
         ) : (
           <div className="border-b border-border px-4 py-3">
-            <Empty>
-              В этом диалоге ещё нет запусков. Опишите задачу внизу экрана — здесь появятся план,
-              вакансии и вызовы инструментов.
-            </Empty>
+            <Empty>В диалоге пока нет запусков.</Empty>
           </div>
         )}
 
-        <PanelSection
-          title="План"
-          count={progress.total > 0 ? `${progress.done} из ${progress.total}` : "0"}
-        >
-          {view?.plan && view.plan.length > 0 ? (
-            <div className="space-y-3">
-              <Progress value={progress.pct} aria-label="Прогресс плана" className="h-1" />
-              <Plan
-                key={view.run.id}
-                plan={view.plan}
-                currentId={summary.currentStepId}
-                live={!terminal}
-                rowsByStep={summary.rowsByStep}
-                vacancies={vacancies}
-              />
-              <PlanChanges changes={view.planChanges} />
-            </div>
-          ) : (
-            <Empty>{view && !terminal ? "Агент составляет план…" : "Плана нет."}</Empty>
-          )}
-        </PanelSection>
+        {view && (
+          <PanelSection
+            title="План"
+            count={progress.total > 0 ? `${progress.done} из ${progress.total}` : "0"}
+          >
+            {view?.plan && view.plan.length > 0 ? (
+              <div className="space-y-3">
+                <Progress value={progress.pct} aria-label="Прогресс плана" className="h-1" />
+                <Plan
+                  key={view.run.id}
+                  plan={view.plan}
+                  currentId={summary.currentStepId}
+                  live={!terminal}
+                  rowsByStep={summary.rowsByStep}
+                  vacancies={vacancies}
+                />
+                <PlanChanges changes={view.planChanges} />
+              </div>
+            ) : (
+              <Empty>{view && !terminal ? "Агент составляет план…" : "Плана нет."}</Empty>
+            )}
+          </PanelSection>
+        )}
 
-        <PanelSection title="Вакансии" count={items.length}>
-          {items.length > 0 ? (
+        {items.length > 0 && (
+          <PanelSection title="Вакансии" count={items.length}>
             <ul className="space-y-0.5">
               {items.map((v) => (
                 <li key={v.id}>
@@ -353,8 +367,15 @@ export function AgentWorkPanel({
                     </span>
                     {v.score != null ? (
                       <span
-                        className={cn("shrink-0 text-sm font-semibold tabular-nums", scoreTone(v.score))}
-                        title={v.scoredInRun ? "Балл, который агент поставил в этом запуске" : "Балл вакансии в базе"}
+                        className={cn(
+                          "shrink-0 text-sm font-semibold tabular-nums",
+                          scoreTone(v.score),
+                        )}
+                        title={
+                          v.scoredInRun
+                            ? "Балл, который агент поставил в этом запуске"
+                            : "Балл вакансии в базе"
+                        }
                       >
                         {Math.round(v.score)}
                       </span>
@@ -365,53 +386,46 @@ export function AgentWorkPanel({
                 </li>
               ))}
             </ul>
-          ) : (
-            <Empty>Агент ещё не открывал вакансии.</Empty>
-          )}
-        </PanelSection>
+          </PanelSection>
+        )}
 
-        <PanelSection
-          title="Инструменты"
-          count={
-            summary.toolErrors > 0
-              ? `${summary.actions} · ${summary.toolErrors} ${plural(summary.toolErrors, "ошибка", "ошибки", "ошибок")}`
-              : summary.actions
-          }
-          countTone={summary.toolErrors > 0 ? "text-status-bad-fg" : undefined}
-        >
-          {summary.tools.length > 0 ? (
+        {summary.tools.length > 0 && (
+          <PanelSection
+            title="Инструменты"
+            count={
+              summary.toolErrors > 0
+                ? `${summary.actions} · ${summary.toolErrors} ${plural(summary.toolErrors, "ошибка", "ошибки", "ошибок")}`
+                : summary.actions
+            }
+            countTone={summary.toolErrors > 0 ? "text-status-bad-fg" : undefined}
+          >
             <ul className="space-y-0.5">
               {summary.tools.map((stat) => (
-                <ToolRow key={`${view?.run.id ?? 0}:${stat.key}`} stat={stat} vacancies={vacancies} />
+                <ToolRow
+                  key={`${view?.run.id ?? 0}:${stat.key}`}
+                  stat={stat}
+                  vacancies={vacancies}
+                />
               ))}
             </ul>
-          ) : (
-            <Empty>Вызовов инструментов пока нет.</Empty>
-          )}
-        </PanelSection>
+          </PanelSection>
+        )}
 
-        <PanelSection
-          title="Расход"
-          count={budget?.recorded ? formatUsd(budget.cost) : "—"}
-          countTone={budget?.meters.some((m) => m.hit) ? "text-status-warn-fg" : undefined}
-        >
-          {budget ? <BudgetSection budget={budget} /> : <Empty>Запусков пока нет.</Empty>}
-        </PanelSection>
+        {budget && (
+          <PanelSection
+            title="Расход"
+            count={budget?.recorded ? formatUsd(budget.cost) : "—"}
+            countTone={budget?.meters.some((m) => m.hit) ? "text-status-warn-fg" : undefined}
+          >
+            <BudgetSection budget={budget} />
+          </PanelSection>
+        )}
 
-        <PanelSection title="Память" count={0}>
-          <Empty>
-            Агент пока не запоминает факты между запусками. Здесь появятся факты о вас, которые он
-            сохранит, и их можно будет забыть.
-          </Empty>
-        </PanelSection>
-
-        <PanelSection title="Журнал" count={summary.rows.length} defaultOpen={false}>
-          {summary.rows.length > 0 ? (
+        {summary.rows.length > 0 && (
+          <PanelSection title="Журнал" count={summary.rows.length} defaultOpen={false}>
             <RunLog rows={summary.rows} vacancies={vacancies} />
-          ) : (
-            <Empty>Событий нет.</Empty>
-          )}
-        </PanelSection>
+          </PanelSection>
+        )}
       </div>
     </div>
   )
