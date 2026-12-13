@@ -78,10 +78,66 @@ def _load() -> list[dict[str, Any]]:
     return items
 
 
-async def _plant(paths: list[Path]) -> None:
+async def seed_vacancy(path: Path, *, account_id: int, pool: Any) -> int:
+    """Install the same synthetic vacancy for one dedicated test account."""
     from core.domains.opportunities.jobs import SOURCE_MANUAL, Job, save_job
     from core.domains.opportunities.models import TermEvidence, VacancyWorkTerms
     from core.domains.opportunities.work_terms import vacancy_text_hash
+
+    data = json.loads(path.read_text(encoding="utf-8"))
+    description = str(data["description"])
+    job = Job(
+        vacancy_id=str(data["vacancy_id"]),
+        url=str(data["url"]),
+        title=str(data["title"]),
+        company=str(data["company"]),
+        vacancy_text=description,
+        salary_text=str(data["salary_text"]),
+        area=str(data["area"]),
+        work_format=str(data["work_format"]),
+        skills=list(data.get("skills") or []),
+        specialization=data.get("specialization"),
+        seniority=data.get("seniority"),
+        source=SOURCE_MANUAL,
+        status=str(data.get("status") or "Просмотр"),
+        overall_score=int(data["overall_score"]),
+        recommendation=str(data.get("recommendation") or ""),
+        score={
+            "one_line_verdict": str(data.get("verdict") or ""),
+            "overall_score": int(data["overall_score"]),
+            "recommendation": data.get("recommendation"),
+        },
+    )
+    saved = await save_job(job, account_id=account_id, db=pool)
+    head = description.split(NOTE)[0].strip()
+    quote = " ".join(head.split())
+    if len(quote) > 240:
+        quote = quote[:240].rsplit(" ", 1)[0]
+    raw_terms = data.get("terms") if isinstance(data.get("terms"), dict) else {}
+    terms = VacancyWorkTerms(
+        engagement=raw_terms.get("engagement", "b2b"),
+        scope=raw_terms.get("scope", "full_time"),
+        geo_scope=raw_terms.get("geo_scope", "worldwide"),
+        payroll_form=raw_terms.get("payroll_form", "contractor_invoice"),
+        currency=str(raw_terms.get("currency") or "EUR"),
+        rate_period=raw_terms.get("rate_period", "month"),
+        rate_min=raw_terms.get("rate_min", 6000),
+        rate_max=raw_terms.get("rate_max", 6000),
+        overlap_hours_required=raw_terms.get("overlap_hours_required", 4),
+        evidence=[TermEvidence(field="geo_scope", quote=quote)],
+    )
+    await pool.execute(
+        "insert into vacancy_work_terms (vacancy_id, text_hash, terms) "
+        "values ($1, $2, $3) "
+        "on conflict (vacancy_id) do update set "
+        "text_hash = excluded.text_hash, terms = excluded.terms, created_at = now()",
+        str(data["vacancy_id"]),
+        vacancy_text_hash(description),
+        terms.model_dump(mode="json"),
+    )
+    return int(saved.id)
+
+async def _plant(paths: list[Path]) -> None:
     from core.domains.profile.web_auth import hash_token
     from core.platform.db.pool import close_pool, init_pool
 
@@ -97,61 +153,8 @@ async def _plant(paths: list[Path]) -> None:
             _fail("токен не найден в account_sessions", 2)
         account_id = int(row["account_id"])
         for path in paths:
-            data = json.loads(path.read_text(encoding="utf-8"))
-            description = str(data["description"])
-            job = Job(
-                vacancy_id=str(data["vacancy_id"]),
-                url=str(data["url"]),
-                title=str(data["title"]),
-                company=str(data["company"]),
-                vacancy_text=description,
-                salary_text=str(data["salary_text"]),
-                area=str(data["area"]),
-                work_format=str(data["work_format"]),
-                skills=list(data.get("skills") or []),
-                specialization=data.get("specialization"),
-                seniority=data.get("seniority"),
-                source=SOURCE_MANUAL,
-                status=str(data.get("status") or "Просмотр"),
-                overall_score=int(data["overall_score"]),
-                recommendation=str(data.get("recommendation") or ""),
-                score={
-                    "one_line_verdict": str(data.get("verdict") or ""),
-                    "overall_score": int(data["overall_score"]),
-                    "recommendation": data.get("recommendation"),
-                },
-            )
-            saved = await save_job(job, account_id=account_id, db=pool)
-            head = description.split(NOTE)[0].strip()
-            quote = " ".join(head.split())
-            if len(quote) > 240:
-                quote = quote[:240].rsplit(" ", 1)[0]
-            raw_terms = data.get("terms") if isinstance(data.get("terms"), dict) else {}
-            terms = VacancyWorkTerms(
-                engagement=raw_terms.get("engagement", "b2b"),
-                scope=raw_terms.get("scope", "full_time"),
-                geo_scope=raw_terms.get("geo_scope", "worldwide"),
-                payroll_form=raw_terms.get("payroll_form", "contractor_invoice"),
-                currency=str(raw_terms.get("currency") or "EUR"),
-                rate_period=raw_terms.get("rate_period", "month"),
-                rate_min=raw_terms.get("rate_min", 6000),
-                rate_max=raw_terms.get("rate_max", 6000),
-                overlap_hours_required=raw_terms.get("overlap_hours_required", 4),
-                evidence=[TermEvidence(field="geo_scope", quote=quote)],
-            )
-            await pool.execute(
-                "insert into vacancy_work_terms (vacancy_id, text_hash, terms) "
-                "values ($1, $2, $3) "
-                "on conflict (vacancy_id) do update set "
-                "text_hash = excluded.text_hash, terms = excluded.terms, created_at = now()",
-                str(data["vacancy_id"]),
-                vacancy_text_hash(description),
-                terms.model_dump(mode="json"),
-            )
-            print(
-                f"planted {saved.vacancy_id} account={account_id} "
-                f"job_id={saved.id} source={path.relative_to(ROOT)}"
-            )
+            job_id = await seed_vacancy(path, account_id=account_id, pool=pool)
+            print(f"planted job_id={job_id} account={account_id} source={path.relative_to(ROOT)}")
     finally:
         await close_pool()
 

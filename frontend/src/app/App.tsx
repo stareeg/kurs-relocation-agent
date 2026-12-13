@@ -25,6 +25,7 @@ function lazyPage<M>(loader: () => Promise<M>, pick: (mod: M) => ComponentType) 
 }
 
 const ChatPage = lazyPage(ROUTE_LOADERS["/chat"], (m) => m.ChatPage)
+const EvalPage = lazyPage(ROUTE_LOADERS["/eval"], (m) => m.EvalPage)
 const QaPage = lazyPage(ROUTE_LOADERS["/qa"], (m) => m.QaPage)
 const JobsPage = lazyPage(ROUTE_LOADERS["/jobs"], (m) => m.JobsPage)
 const ResumePage = lazyPage(ROUTE_LOADERS["/resume"], (m) => m.ResumePage)
@@ -72,6 +73,7 @@ export function App() {
           <Routes>
             {/* Формы логина нет: вход по токену из бота живёт в Параметрах. */}
             <Route path="/login" element={<Navigate to="/settings" replace />} />
+            <Route path="/eval" element={<EvalPage />} />
             <Route element={<AuthGuard />}>
               <Route element={<AppShell />}>
                 <Route index element={<HomeRedirect />} />

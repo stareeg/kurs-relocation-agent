@@ -99,3 +99,7 @@ qa_bench/__pycache__/
 qa_bench/datasets/_generate.log
 qa_bench/deck/deck.html
 qa_bench/results/dataset_audit.json
+
+# Короткий прогон поверх основного отчёта курса
+/frontend/public/eval/demo/
+/frontend/public/eval/*.tmp

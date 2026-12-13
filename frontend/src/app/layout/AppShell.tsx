@@ -5,6 +5,7 @@ import {
   Briefcase,
   Building2,
   Camera,
+  ChartNoAxesColumn,
   Code2,
   FileText,
   Headset,
@@ -67,6 +68,7 @@ type NavItem = { to: string; label: string; icon: typeof MessageSquare }
 const NAV_GROUPS: ReadonlyArray<ReadonlyArray<NavItem>> = [
   [
     { to: "/chat", label: "Агент", icon: MessageSquare },
+    { to: "/eval", label: "Оценка качества", icon: ChartNoAxesColumn },
     { to: "/qa", label: "База знаний", icon: BookOpen },
     { to: "/jobs", label: "Вакансии", icon: Kanban },
     { to: "/resume", label: "Резюме", icon: FileText },
