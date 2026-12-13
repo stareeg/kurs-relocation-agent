@@ -15,9 +15,15 @@ from typing import Any
 
 import pytest
 
-from core.app.agent.contracts import ToolCall, ToolContext
+from core.app.agent.contracts import ToolCall, ToolContext, tool_fault_queues
 from core.app.agent.toolkit import execute_tool
-from core.app.agent.tools import MAX_RESULT_ITEMS, TOOLS, ensure_tools_registered
+from core.app.agent.tools import (
+    MAX_RESULT_ITEMS,
+    TOOLS,
+    StepRecorder,
+    ensure_tools_registered,
+    to_langchain_tools,
+)
 from core.domains.opportunities.models import (
     BurnoutRisk,
     GradeMatch,
@@ -212,7 +218,45 @@ async def test_work_terms_unknown_vacancy_is_not_found(db: FakeDemoDb) -> None:
     )
     assert error is not None
     assert error.type == "not_found"
-    assert "search_vacancies" in error.hint
+    assert "уточните его" in error.hint
+    assert "search_vacancies" not in error.hint
+
+
+async def test_search_failure_uses_direct_read_without_retrying_search(
+    db: FakeDemoDb, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    use_fake_llm(monkeypatch, FakeLlm(result=sample_terms()))
+    ctx = ToolContext(
+        account_id=1,
+        db=db,
+        faults=tool_fault_queues({"search_vacancies": ["unavailable", "unavailable"]}),
+    )
+    recorder = StepRecorder("s1", index=1)
+    tools = {tool.name: tool for tool in to_langchain_tools(TOOLS, ctx, recorder)}
+    search = tools["search_vacancies"]
+    terms = tools["read_work_terms"]
+
+    failed = json.loads(await search.ainvoke({"query": "kestrel"}))
+    repeated = json.loads(await search.ainvoke({"query": "kestrel"}))
+    assert failed == repeated
+    assert failed["error"]["type"] == "unavailable"
+    assert "read_work_terms" in failed["error"]["hint"]
+    assert recorder.to_observation(None).error_type == "unavailable"
+
+    fallback = json.loads(await terms.ainvoke({"vacancy_id": "demo-102"}))
+    assert fallback["engagement"] == "b2b"
+    assert json.loads(await search.ainvoke({"query": "kestrel"})) == failed
+    observation = recorder.to_observation("Поиск недоступен. Контракт B2B по прямому чтению.")
+    assert observation.error is None
+    assert any("временно недоступен" in result for result in observation.summaries)
+    assert "B2B-контракт" in observation.evidence_quotes
+
+    # Следующий шаг может снова обратиться к поиску после сбоя.
+    retry = StepRecorder("s2", index=2)
+    search = next(
+        tool for tool in to_langchain_tools(TOOLS, ctx, retry) if tool.name == "search_vacancies"
+    )
+    assert json.loads(await search.ainvoke({"query": "kestrel"}))["items"]
 
 
 async def test_tool_error_text_reaches_event_and_observation(db: FakeDemoDb) -> None:

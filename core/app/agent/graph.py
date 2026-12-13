@@ -39,7 +39,7 @@ from langgraph.graph.state import CompiledStateGraph
 from langgraph.types import interrupt
 
 from core.app.agent.budget import RunBudget, budget_from, put_budget
-from core.app.agent.contracts import Tool, ToolCall, ToolContext
+from core.app.agent.contracts import SERVICE_ERRORS, Tool, ToolCall, ToolContext
 from core.app.agent.events import AgentEvent, RunObserver, node_event
 from core.app.agent.executor import step_node
 from core.app.agent.judge import JudgeSpec, JudgeVerdict, judge_node, judge_step_call
@@ -134,15 +134,11 @@ def default_deps(account_id: int = 1) -> AgentDeps:
     )
 
 
-_SERVICE_ERRORS = frozenset({"unavailable", "timeout", "busy"})
-"""Сбои сервиса: повтор шага может помочь, судить нечего."""
-
-
 def _fails_without_judge(observation: Observation) -> bool:
     """Шаг проваливается проверкой без модели: сбой сервиса, обрыв шага, нет ответа."""
     if observation.error is None:
         return False
-    if observation.error_type is None or observation.error_type in _SERVICE_ERRORS:
+    if observation.error_type is None or observation.error_type in SERVICE_ERRORS:
         return True
     return not observation.answer
 
@@ -584,14 +580,12 @@ def route_after_check(
         return "finalize"
     if over_budget(state, limits) or state.get("steps_taken", 0) >= limits.max_steps:
         return "finalize"
-    if state.get("failure_streak", 0) > limits.max_failure_streak:
+    failures = state.get("failure_streak", 0)
+    if failures > limits.max_failure_streak:
         return "replan"
-    observations = state.get("observations") or []
-    if observations and observations[-1].error is None:
-        if (state.get("step_verdict") or {}).get("verdict") == "fail":
-            return "step"  # судья не принял результат шага — повтор шага
-        return "replan"  # шаг закрыт — перестройка решает, что дальше
-    return "step"  # неудача: повтор того же шага
+    if failures or (state.get("step_verdict") or {}).get("verdict") == "fail":
+        return "step"
+    return "replan" if state.get("observations") else "step"
 
 
 def route_after_replan(

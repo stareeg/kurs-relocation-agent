@@ -42,6 +42,7 @@ jobs:
       - name: Последний CI на main зелёный
         env:
           GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
         run: |
           set -eu
           conclusion=$(gh run list --workflow CI --branch main --limit 1 --json conclusion --jq '.[0].conclusion // "none"')

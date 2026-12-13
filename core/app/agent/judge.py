@@ -328,7 +328,11 @@ def judge_step_call(step: PlanStep, observation: Observation, goal: str, *, stat
 # ------------------------------------------------------------------- судья итога (уровень 2)
 
 _EVIDENCE_LIMIT = 4000
-"""Потолок материалов в промпте судьи итога: вход короткий (замер P0-4)."""
+"""Потолок материалов в промптах исполнителя и судьи итога."""
+
+
+def render_evidence(state: AgentState) -> str:
+    return "\n".join(evidence_texts(state))[:_EVIDENCE_LIMIT]
 
 
 def final_judge_inputs(
@@ -340,7 +344,7 @@ def final_judge_inputs(
     inflected: list[str] | None = None,
 ) -> str:
     """Вход судьи итога: цель, итог, материалы и результат код-проверки цитат."""
-    evidence = "\n".join(evidence_texts(state))[:_EVIDENCE_LIMIT]
+    evidence = render_evidence(state)
     code_report = (
         f"цитаты в выводе: {len(quotes)}; вывод без цитат: {'да' if missing else 'нет'}; "
         f"цитаты, которых нет в материалах: {', '.join(failures) if failures else 'нет'}; "
@@ -484,8 +488,8 @@ _REWORK_REMARK_LIMIT = 300
 def rework_step(number: int, reason: str) -> PlanStep:
     """Шаг доработки итога (A-5): дописать ответ по цели, а не переделывать работу.
 
-    Исполнитель видит план с итогами сделанных шагов, поэтому собрать ответ с цитатами
-    может за один шаг. До 16.11 провал отправлял в планировщик, тот собирал план с нуля и
+    Исполнитель видит итоги сделанных шагов и материалы инструментов. До 16.11 провал
+    отправлял в планировщик, тот собирал план с нуля и
     повторял поиск, письмо и отклик — запуск доедал бюджет (стенд, запуски 16, 17, 21).
     """
     remark = " ".join(reason.split())
@@ -516,6 +520,7 @@ __all__ = [
     "quote_failures_of",
     "quote_status",
     "quote_status_full",
+    "render_evidence",
     "rework_step",
     "step_judge_inputs",
 ]

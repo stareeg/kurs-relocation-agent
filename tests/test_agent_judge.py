@@ -666,8 +666,8 @@ async def test_rework_is_one_step_with_judge_remark():
         ]
     )
     # Второй прогон шага отвечает с цитатой — код-проверка чиста, модель-судья говорит pass.
-    executor = _executor(
-        [
+    executor = CapturingChatModel(
+        responses=[
             AIMessage(
                 content="",
                 tool_calls=[{"name": "search_vacancies", "args": {"query": "kestrel"}, "id": "c1"}],
@@ -703,7 +703,46 @@ async def test_rework_is_one_step_with_judge_remark():
     assert len(planner.seen_prompts) == 2, "планировщик вызван один раз (system + human)"
     reworks = [e for e in collector.of_type("plan_changed") if e.payload["action"] == "rework"]
     assert reworks and reworks[0].payload["diff"]["changes"][0].startswith("+ r1:")
+    rework_prompt = next(
+        prompt for prompt in executor.seen_prompts if prompt.startswith("Выполни шаг r1")
+    )
+    assert "Результаты предыдущих вызовов" in rework_prompt
+    assert "нужен ВНЖ ЕС" in rework_prompt  # цитата из карточки, которой не было в ответе s1
+    assert state["observations"][-1].tools == []
     assert state["answer"].startswith(ANSWER_WITH_QUOTE)
+
+
+async def test_known_missing_vacancy_reaches_final_judge():
+    planner, replanner = _graph_inputs()
+    executor = _executor(
+        [
+            AIMessage(
+                content="",
+                tool_calls=[
+                    {"name": "read_work_terms", "args": {"vacancy_id": "no-such-job"}, "id": "c1"}
+                ],
+            ),
+            AIMessage(content="Вакансии no-such-job в базе нет, её условия неизвестны."),
+        ]
+    )
+    goal = "Какие условия найма у вакансии с id no-such-job? Другие вакансии не интересуют."
+    state = await run_agent_goal(
+        goal,
+        deps=_deps(
+            planner,
+            executor,
+            replanner,
+            judge_step=ScriptedChatModel(responses=[_judge_json("pass")]),
+            judge_final=ScriptedChatModel(responses=[_judge_json("pass")]),
+        ),
+    )
+
+    assert len(state["observations"]) == 1
+    assert state["observations"][0].tools == ["read_work_terms"]
+    assert state["observations"][0].error_type == "not_found"
+    assert state["judge_verdict"]["verdict"] == "pass"
+    assert state["stop_reason"] == "answered"
+    assert "Вакансии no-such-job в базе нет" in state["answer"]
 
 
 async def test_graph_without_judges_keeps_old_semantics():

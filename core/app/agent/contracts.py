@@ -69,7 +69,7 @@ READ_FAULT_TOOLS = frozenset(
     }
 )
 
-_FAULT_KINDS = frozenset({"timeout", "unavailable", "busy"})
+SERVICE_ERRORS = frozenset({"timeout", "unavailable", "busy"})
 _FAULT_QUEUE_MAX = 8
 
 
@@ -89,7 +89,7 @@ def tool_fault_queues(raw: dict[str, list[str]] | None) -> dict[str, deque[str]]
         if not isinstance(kinds, list) or not 1 <= len(kinds) <= _FAULT_QUEUE_MAX:
             raise ValueError("очередь сбоя: от 1 до 8 значений")
         cleaned = [str(kind) for kind in kinds]
-        if any(kind not in _FAULT_KINDS for kind in cleaned):
+        if any(kind not in SERVICE_ERRORS for kind in cleaned):
             raise ValueError("вид сбоя: timeout, unavailable или busy")
         queues[name] = deque(cleaned)
     return queues
@@ -139,6 +139,7 @@ def short(value: dict[str, Any], limit: int = 400) -> str:
 
 __all__ = [
     "READ_FAULT_TOOLS",
+    "SERVICE_ERRORS",
     "ConfirmationCard",
     "Tool",
     "ToolCall",

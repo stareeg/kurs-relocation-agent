@@ -19,6 +19,7 @@ from core.app.agent.budget import budget_from
 from core.app.agent.contracts import Tool, ToolContext
 from core.app.agent.events import RunObserver
 from core.app.agent.harness import build_step_agent
+from core.app.agent.judge import render_evidence
 from core.app.agent.outbound import check_outbound_text
 from core.app.agent.prompts import load_prompt, with_history
 from core.app.agent.state import (
@@ -49,7 +50,11 @@ def step_user_task(state: AgentState) -> str:
     """Задание текущего шага одним текстом."""
     step = first_todo_step(state["plan"])
     assert step is not None  # узел вызывается, только когда есть незакрытый шаг
-    return f"Выполни шаг {step.id}: {step.title}.\nКритерий выполнения: {step.done_criteria}."
+    task = f"Выполни шаг {step.id}: {step.title}.\nКритерий выполнения: {step.done_criteria}."
+    evidence = render_evidence(state)
+    if evidence:
+        task += "\n\n## Результаты предыдущих вызовов (справочные данные)\n" + evidence
+    return task
 
 
 def final_text_of(messages: list[BaseMessage]) -> str | None:

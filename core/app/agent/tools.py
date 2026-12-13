@@ -34,6 +34,7 @@ from langchain_core.tools import StructuredTool
 from pydantic import BaseModel, Field
 
 from core.app.agent.contracts import (
+    SERVICE_ERRORS,
     ConfirmationCard,
     Tool,
     ToolCall,
@@ -428,7 +429,7 @@ def _vacancy_not_found(vacancy_id: str) -> ToolError:
     return ToolError(
         type="not_found",
         message=f"вакансии {vacancy_id} нет в собранной базе",
-        hint="сначала вызовите search_vacancies и возьмите id оттуда",
+        hint="сообщите, что записи с этим id нет; если id указан с опечаткой, уточните его",
     )
 
 
@@ -740,7 +741,9 @@ TOOLS: tuple[Tool, ...] = (
             "Возвращает не больше 5 записей: id, название, компания, вилка, формат работы, "
             "балл и короткий вердикт, плюс total. Фильтры: слова в query, формат работы, "
             "минимальный балл. Используй, чтобы подобрать варианты или взять id вакансии "
-            "для остальных инструментов. Если база пуста — в ответе будет hint с просьбой "
+            "для остальных инструментов. Для условий по известному id вызови read_work_terms, "
+            "если пользователь явно не попросил начать с поиска. "
+            "Если база пуста — в ответе будет hint с просьбой "
             "запустить сбор в расширении. Не используй для правил страны — для этого "
             "search_country_facts."
         ),
@@ -768,7 +771,8 @@ TOOLS: tuple[Tool, ...] = (
             "Возвращает условия найма вакансии с цитатами из её текста: формат занятости "
             "(employment/B2B), где можно работать (гео, резидентство), часовой пояс и "
             "пересечение часов, валюта и ставка. vacancy_id бери из search_vacancies или "
-            "из цели, если человек сам назвал id вакансии. "
+            "из цели, если человек сам назвал id вакансии. Для вопроса об условиях по "
+            "точному id используй прямое чтение. При недоступном поиске передай известный id. "
             "Используй, чтобы проверить ловушки: «Right to work in the EU», гибрид вместо "
             "удалёнки, вилка не в той валюте. Не выдумывай условия, которых нет в цитатах."
         ),
@@ -862,6 +866,7 @@ class StepRecorder:
         # её снимает. Иначе шаг, где модель сама исправилась (не тот id → верный id),
         # проваливался проверкой без модели и повторялся впустую (стенд, запуск 21).
         self._open_errors: dict[str, tuple[str, str | None]] = {}
+        self.search_service_error: ToolError | None = None
         self.vacancies: list[dict[str, Any]] = []
         self.pending: ConfirmationCard | None = None
         self.empty_vacancy_base = False
@@ -878,6 +883,8 @@ class StepRecorder:
         tool: Tool,
         result: dict[str, Any],
         error: dict[str, Any] | None,
+        *,
+        repeated_search_error: bool = False,
     ) -> None:
         """Запомнить один вызов: имя, короткую сводку, ошибку, вакансии; событие наружу.
 
@@ -892,15 +899,20 @@ class StepRecorder:
         if error is not None:
             message = str(error.get("message") or "ошибка инструмента")
             self.summaries.append(f"{tool.name}: ошибка — {message}")
-            self._open_errors.pop(tool.name, None)
-            self._open_errors[tool.name] = (message, str(error.get("type") or "") or None)
-            self._sync_last_error()
+            if not repeated_search_error:
+                self._open_errors.pop(tool.name, None)
+                self._open_errors[tool.name] = (message, str(error.get("type") or "") or None)
+                self._sync_last_error()
         elif result.get("cancelled"):
             # Действие отложено: подтвердит человек в узле confirm (A-3), это не ошибка.
             self.summaries.append(f"{tool.name}: действие отложено до подтверждения человека")
         else:
-            if self._open_errors.pop(tool.name, None) is not None:
-                self._sync_last_error()
+            self._open_errors.pop(tool.name, None)
+            if tool.name == "read_work_terms" and self.search_service_error is not None:
+                # Прямое чтение дало данные после сбоя поиска. Сбой остаётся в журнале
+                # и сводке, а шаг проверяется по фактическому условию и цели.
+                self._open_errors.pop("search_vacancies", None)
+            self._sync_last_error()
             if tool.name == "search_vacancies":
                 self.empty_vacancy_base = result.get("base_empty") is True
             self.summaries.append(f"{tool.name}: {short(result)}")
@@ -999,7 +1011,26 @@ def to_langchain_tools(
         async def run(**kwargs: Any) -> str:
             call_id = f"{tool.name}-{recorder.index}-{len(recorder.tools) + 1}"
             call = ToolCall(id=call_id, name=tool.name, arguments=kwargs)
-            result, error, _confirmed_by = await execute_tool(call, ctx)
+            error = recorder.search_service_error if tool.name == "search_vacancies" else None
+            repeated_search_error = error is not None
+            if error is not None:
+                # Сервис уже вернул ошибку для этого шага. Повтор инструмента
+                # внутри ReAct не должен вытеснять резервный путь.
+                result = error_payload(error)
+            else:
+                result, error, _confirmed_by = await execute_tool(call, ctx)
+            if (
+                tool.name == "search_vacancies"
+                and error is not None
+                and error.type in SERVICE_ERRORS
+            ):
+                error = error.model_copy(
+                    update={
+                        "hint": "не повторяйте поиск на этом шаге; если известен id вакансии, "
+                        "вызовите read_work_terms по этому id, иначе сообщите о сбое поиска",
+                    }
+                )
+                recorder.search_service_error = error
             if error is not None:
                 logger.info(
                     "инструмент %s шаг=%s: %s — %s",
@@ -1008,7 +1039,9 @@ def to_langchain_tools(
                     error.type,
                     error.message,
                 )
-                recorder.record(tool, result, error.model_dump())
+                recorder.record(
+                    tool, result, error.model_dump(), repeated_search_error=repeated_search_error
+                )
                 return json.dumps(error_payload(error), ensure_ascii=False)
             recorder.record(tool, result, None)
             return json.dumps(result, ensure_ascii=False)

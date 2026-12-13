@@ -14,6 +14,7 @@ from typing import Any
 from pydantic import ValidationError
 
 from core.app.agent.contracts import (
+    SERVICE_ERRORS,
     ConfirmationCard,
     Tool,
     ToolCall,
@@ -30,7 +31,6 @@ _TOOL_BY_NAME: dict[str, Tool] = {}
 """
 
 _READ_ATTEMPTS = 2
-_RETRYABLE = {"timeout", "unavailable", "busy"}
 
 
 def register_tools(tools: tuple[Tool, ...]) -> None:
@@ -132,7 +132,7 @@ async def execute_tool(
                 err = ToolError.model_validate(result["error"])
                 return result, err, confirmed_by
             return result, None, confirmed_by
-        if fault not in _RETRYABLE or attempt == attempts:
+        if fault not in SERVICE_ERRORS or attempt == attempts:
             error = _fault_error(tool, fault)
             if tool.kind == "action":
                 error = ToolError(
