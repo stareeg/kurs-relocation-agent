@@ -273,6 +273,7 @@ class AgentRunsManager:
         goal: str,
         session_id: int | None = None,
         history: list[ChatTurn] | None = None,
+        memory: list[str] | None = None,
         auto_confirm: bool = False,
         tool_faults: dict[str, list[str]] | None = None,
     ) -> AgentRunRecord:
@@ -300,7 +301,13 @@ class AgentRunsManager:
         self._live[record.id] = live
         live.task = asyncio.create_task(
             self._run_loop(
-                live, initial={"goal": goal, "auto_confirm": auto_confirm, "history": history or []}
+                live,
+                initial={
+                    "goal": goal,
+                    "auto_confirm": auto_confirm,
+                    "history": history or [],
+                    "memory": memory or [],
+                },
             ),
             name=f"agent-run-{record.id}",
         )

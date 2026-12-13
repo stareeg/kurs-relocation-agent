@@ -75,6 +75,7 @@ export const queryPersistOptions: Omit<PersistQueryClientOptions, "queryClient">
     shouldDehydrateQuery: (query) =>
       query.state.status === "success" &&
       query.queryKey[0] !== "course-eval" &&
+      query.queryKey[0] !== "agent-memory" &&
       !isEphemeral(query.queryKey),
   },
 }

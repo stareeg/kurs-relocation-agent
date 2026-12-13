@@ -35,6 +35,7 @@ from api.schemas import (
     AgentSettingsOut,
 )
 from api.security import AccountContext, require_account_context
+from core.app.agent.memory import list_memory
 from core.app.agent.runs import TERMINAL_EVENT_TYPES, get_runs_manager
 from core.app.agent.state import ChatTurn
 from core.kernel.errors import DomainError, NotFound
@@ -136,11 +137,13 @@ async def create_agent_run(
             ]
         # Режим подтверждения (OQ-8) фиксируется на старте: переключатель меняет следующие запуски.
         mode = await get_agent_confirm_mode(account_id=account.account_id)
+        memory = await list_memory(account.account_id)
         record = await manager.start_run(
             account_id=account.account_id,
             goal=goal,
             session_id=body.session_id,
             history=history,
+            memory=[fact.fact for fact in memory],
             auto_confirm=mode == "auto" and not get_settings().agent_require_approval,
             tool_faults=body.tool_faults,
         )

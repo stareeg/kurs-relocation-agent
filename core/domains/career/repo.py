@@ -217,6 +217,7 @@ async def list_active_facts(
     account_id: int,
     limit: int = 30,
     source_kind: str | None = None,
+    source_ref: str | None = None,
     fact_type: str | None = None,
     db: Executor | None = None,
 ) -> list[CareerFact]:
@@ -228,6 +229,9 @@ async def list_active_facts(
     if source_kind is not None:
         params.append(source_kind)
         conditions.append(f"source_kind = ${len(params)}")
+    if source_ref is not None:
+        params.append(source_ref)
+        conditions.append(f"source_ref = ${len(params)}")
     if fact_type is not None:
         params.append(fact_type)
         conditions.append(f"fact_type = ${len(params)}")

@@ -92,6 +92,7 @@ class AgentState(TypedDict):
     goal: str
     note: str  # как агент понял цель (для экрана)
     history: NotRequired[list[ChatTurn]]
+    memory: NotRequired[list[str]]
     vacancy_search_only: NotRequired[bool]
 
     # План и его история

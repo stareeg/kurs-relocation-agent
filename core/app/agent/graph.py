@@ -763,7 +763,14 @@ def build_agent_graph(
     limits = deps.limits
     observer = deps.observer
     graph: StateGraph = StateGraph(AgentState)
-    graph.add_node("plan", _observed_node("plan", planner_node(deps.planner, limits), observer))
+    graph.add_node(
+        "plan",
+        _observed_node(
+            "plan",
+            planner_node(deps.planner, limits, account_id=deps.tool_context.account_id),
+            observer,
+        ),
+    )
     graph.add_node(
         "step",
         _observed_node(

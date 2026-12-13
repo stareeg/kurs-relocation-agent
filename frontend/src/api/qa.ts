@@ -9,6 +9,8 @@ export type QaCitation = {
   title: string
   quote: string
   found: boolean
+  source_url?: string | null
+  source_fetched_at?: string | null
 }
 
 export type QaTraceStep = { step: string; detail: string }

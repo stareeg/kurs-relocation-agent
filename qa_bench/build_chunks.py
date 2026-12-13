@@ -27,7 +27,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-from core.domains.relocation.chunks import CHUNKS_PATH  # noqa: E402
+from core.domains.relocation.chunks import CHUNKS_PATH, SOURCES_PATH  # noqa: E402
 
 DATA = ROOT / "qa_bench" / "data"
 SOURCES = DATA / "sources.csv"
@@ -76,6 +76,15 @@ def load_sources() -> list[Source]:
 
 def tokens_of(text: str, lang: str) -> int:
     return round(len(text) / CHARS_PER_TOKEN.get(lang, 3.6))
+
+
+def write_source_index() -> None:
+    rows = [
+        {"country": row.country, "doc": row.doc_title, "url": row.url,
+         "fetched_at": row.fetched_at}
+        for row in load_sources()
+    ]
+    SOURCES_PATH.write_text(json.dumps(rows, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
 
 
 CACHE = DATA / "cache"
@@ -280,6 +289,7 @@ def main() -> int:
         for chunk in chunks:
             handle.write(json.dumps(chunk, ensure_ascii=False) + "\n")
     print(f"записано {len(chunks)} фрагментов → {CHUNKS_PATH.relative_to(ROOT)}")
+    write_source_index()
     return 0
 
 

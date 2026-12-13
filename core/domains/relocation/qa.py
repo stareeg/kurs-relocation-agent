@@ -29,6 +29,7 @@ from typing import Any, Literal
 
 from pydantic import BaseModel
 
+from core.domains.relocation.chunks import source_index
 from core.domains.relocation.llm import (
     KB_ANSWER,
     KB_EVALUATE,
@@ -83,6 +84,8 @@ class Citation(BaseModel):
     title: str
     quote: str
     found: bool
+    source_url: str | None = None
+    source_fetched_at: str | None = None
 
 
 class TraceStep(BaseModel):
@@ -189,6 +192,7 @@ def _citations(text: str, hits: list[Hit]) -> list[Citation]:
             )
             continue
         fragment = owner.fragment
+        source = source_index().get((fragment.country, fragment.doc), {})
         citations.append(
             Citation(
                 doc=fragment.doc,
@@ -197,6 +201,8 @@ def _citations(text: str, hits: list[Hit]) -> list[Citation]:
                 title=fragment.title,
                 quote=quote,
                 found=True,
+                source_url=source.get("url"),
+                source_fetched_at=source.get("fetched_at"),
             )
         )
     return citations

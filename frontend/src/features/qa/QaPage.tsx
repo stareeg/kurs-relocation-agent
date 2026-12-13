@@ -187,9 +187,7 @@ export function QaPage() {
               />
             ) : null}
             {!busy && result ? (
-              <div
-                className={cn("grid gap-3", mode === "compare" && "items-start xl:grid-cols-2")}
-              >
+              <div className={cn("grid gap-3", mode === "compare" && "items-start xl:grid-cols-2")}>
                 {result.answers.map((answer) => (
                   <AnswerCard
                     key={`${resultId}-${answer.assistant}`}
@@ -201,7 +199,6 @@ export function QaPage() {
               </div>
             ) : null}
           </section>
-
         </div>
       </div>
     </div>
@@ -241,7 +238,13 @@ function AnswerCard({
   showName: boolean
 }) {
   const found = answer.citations.filter((c) => c.found)
-  const edge = answer.refused ? "warn" : found.length ? "good" : answer.citations.length ? "bad" : "mute"
+  const edge = answer.refused
+    ? "warn"
+    : found.length
+      ? "good"
+      : answer.citations.length
+        ? "bad"
+        : "mute"
   const primary = found[0] ?? answer.citations[0]
 
   return (
@@ -254,7 +257,9 @@ function AnswerCard({
       {(showName || answer.latency_ms > 0) && (
         <header className="flex items-baseline justify-between gap-2">
           {showName ? <h3 className="text-sm font-semibold text-slate-900">{name}</h3> : <span />}
-          <span className="text-xs tabular-nums text-slate-400">{formatLatency(answer.latency_ms)}</span>
+          <span className="text-xs tabular-nums text-slate-400">
+            {formatLatency(answer.latency_ms)}
+          </span>
         </header>
       )}
 
@@ -301,6 +306,21 @@ function CitationFocus({ citation }: { citation: QaCitation }) {
       >
         {citation.doc}, стр. {pagesLabel(citation.page_start, citation.page_end)}
         {citation.title ? ` · ${citation.title}` : ""}
+        {citation.source_url?.startsWith("https://") && (
+          <>
+            {" · "}
+            <a
+              href={citation.source_url}
+              target="_blank"
+              rel="noreferrer"
+              className="font-medium underline underline-offset-2"
+            >
+              Открыть источник
+            </a>
+            {citation.source_fetched_at &&
+              ` · загружен ${citation.source_fetched_at.split("-").reverse().join(".")}`}
+          </>
+        )}
       </figcaption>
     </figure>
   )

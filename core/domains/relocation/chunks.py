@@ -11,11 +11,13 @@ import gzip
 import json
 from collections.abc import Iterator
 from dataclasses import asdict, dataclass
+from functools import lru_cache
 from pathlib import Path
 from typing import Any
 
 DATA_DIR = Path(__file__).resolve().parent / "data"
 CHUNKS_PATH = DATA_DIR / "chunks.jsonl.gz"
+SOURCES_PATH = DATA_DIR / "sources.json"
 """Фрагменты в gzip: 7 тысяч статей — 5 МБ в архиве против 17 МБ текстом (репозиторий публичный)."""
 
 
@@ -61,6 +63,18 @@ def iter_chunks(path: Path | None = None) -> Iterator[Fragment]:
 
 def load_chunks(path: Path | None = None) -> list[Fragment]:
     return list(iter_chunks(path))
+
+
+@lru_cache(maxsize=1)
+def source_index() -> dict[tuple[str, str], dict[str, str]]:
+    if not SOURCES_PATH.is_file():
+        return {}
+    rows = json.loads(SOURCES_PATH.read_text(encoding="utf-8"))
+    return {
+        (row["country"], row["doc"]): {"url": row["url"], "fetched_at": row["fetched_at"]}
+        for row in rows
+        if row["url"].startswith("https://")
+    }
 
 
 __all__ = ["CHUNKS_PATH", "DATA_DIR", "Fragment", "iter_chunks", "load_chunks"]

@@ -16,6 +16,7 @@ from langchain_core.runnables import RunnableConfig
 from pydantic import BaseModel, Field
 
 from core.app.agent.budget import budget_from
+from core.app.agent.memory import memory_command
 from core.app.agent.prompts import load_prompt, with_history
 from core.app.agent.state import AgentState, PlanStep, RunLimits, render_plan
 from core.platform.llm.openrouter_chat import _StructuredOutputRunnable
@@ -62,10 +63,14 @@ def judge_remark(state: AgentState) -> str | None:
     return "\n".join(lines)
 
 
-def planner_node(model: BaseChatModel, limits: RunLimits) -> Any:
+def planner_node(model: BaseChatModel, limits: RunLimits, *, account_id: int | None = None) -> Any:
     """Узел `plan`: structured-запрос плана; план и понимание цели — в состояние."""
 
     async def _planner(state: AgentState, config: RunnableConfig) -> dict[str, Any]:
+        if account_id is not None and not state.get("plan"):
+            answer = await memory_command(state["goal"], account_id)
+            if answer is not None:
+                return {"plan": [], "answer": answer, "stop_reason": "answered"}
         parts = [load_prompt("plan"), f"## Цель\n{state['goal']}"]
         remark = judge_remark(state)
         if remark:

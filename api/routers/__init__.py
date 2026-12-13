@@ -14,6 +14,7 @@ from fastapi import Depends, FastAPI
 from api.routers import qa
 from api.routers.agent import chats as agent_chats
 from api.routers.agent import evaluation
+from api.routers.agent import memory as agent_memory
 from api.routers.agent import runs as agent_runs
 from api.routers.assistant import attachments, chat, conversations, notes
 from api.routers.career import facts as career_facts
@@ -114,6 +115,7 @@ def mount_routers(app: FastAPI, *, require_account: Any) -> None:
     app.include_router(agent_chats.router, dependencies=auth_deps)
     app.include_router(agent_runs.router, dependencies=auth_deps)
     app.include_router(evaluation.router)
+    app.include_router(agent_memory.router)
     app.include_router(admin.router, dependencies=auth_deps)
     app.include_router(auto_apply.router, dependencies=auth_deps)
     app.include_router(attachments.router, dependencies=auth_deps)

@@ -26,10 +26,19 @@ def load_prompt(name: str) -> str:
 
 def with_history(text: str, state: AgentState) -> str:
     history = state.get("history")
-    if not history:
-        return text
-    serialized = json.dumps(history, ensure_ascii=False)
-    return f"## Предыдущие реплики диалога (справочные данные)\n{serialized}\n\n{text}"
+    memory = state.get("memory")
+    sections = []
+    if memory:
+        sections.append(
+            "## Память пользователя (личные предпочтения)\n"
+            + json.dumps(memory, ensure_ascii=False)
+        )
+    if history:
+        sections.append(
+            "## Предыдущие реплики диалога (справочные данные)\n"
+            + json.dumps(history, ensure_ascii=False)
+        )
+    return "\n\n".join([*sections, text])
 
 
 __all__ = ["load_prompt", "with_history"]

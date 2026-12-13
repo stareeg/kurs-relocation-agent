@@ -249,15 +249,23 @@ def test_vector_index_rejects_inconsistent_files(tmp_path: Path) -> None:
 # ------------------------------------------------------------------- версии ассистентов
 
 
-def test_refusal_and_citations(kb: KnowledgeBase) -> None:
+def test_refusal_and_citations(kb: KnowledgeBase, monkeypatch: pytest.MonkeyPatch) -> None:
     assert qa.is_refusal("Я не знаю: в документах нет ответа.")
     assert not qa.is_refusal("Разрешение выдаётся на год.")
     hits = kb.bm25.search("срок разрешения на работу", top_k=1)
     found = search.Hit(kb.fragments[hits[0][0]], 1.0, "bm25")
+    monkeypatch.setattr(qa, "source_index", lambda: {
+        (found.fragment.country, found.fragment.doc): {
+            "url": "https://example.com/law.pdf", "fetched_at": "2026-12-02",
+        },
+    })
     text = "Разрешение на год: «выдаётся на срок до одного года». Чужая: «такой цитаты нет нигде»."
     citations = qa._citations(text, [found])
     assert [c.found for c in citations] == [True, False]
     assert citations[0].doc == "Трудовой кодекс РК" and citations[0].page_start == 12
+    assert citations[0].source_url == "https://example.com/law.pdf"
+    assert citations[0].source_fetched_at == "2026-12-02"
+    assert citations[1].source_url is None
 
 
 async def test_baseline_answers_without_kb(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

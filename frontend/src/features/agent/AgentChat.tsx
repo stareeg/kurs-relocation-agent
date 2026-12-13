@@ -33,6 +33,7 @@ import { useJobs } from "@/features/jobs/use-jobs"
 import { useResumeData } from "@/features/resume/use-resume"
 import { useAgentSessionsContext } from "./agent-sessions-context"
 import { AgentRunCard } from "./AgentRunCard"
+import { AgentMemory } from "./AgentMemory"
 import { AgentSessionList } from "./AgentSessionList"
 import { AgentWorkPanel } from "./AgentWorkPanel"
 import type { VacancyRef } from "./run-summary"
@@ -386,6 +387,7 @@ export function AgentChat() {
           >
             {title}
           </span>
+          <AgentMemory />
           {!panelShown && panelRun ? (
             <Button
               size="sm"

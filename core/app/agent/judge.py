@@ -292,7 +292,10 @@ def quote_check_full(
     """
     answer = final_answer_text(state)
     quotes = extract_quotes(answer)
-    failures, partial, inflected = quote_status_full(quotes, evidence_texts(state))
+    # Пользователь может попросить повторить своё сохранённое предпочтение дословно.
+    # В смысловой проверке память передаётся отдельно от результатов инструментов.
+    sources = [*evidence_texts(state), *(state.get("memory") or [])]
+    failures, partial, inflected = quote_status_full(quotes, sources)
     missing = has_findings(state) and not quotes
     return failures, partial, inflected, quotes, missing
 
