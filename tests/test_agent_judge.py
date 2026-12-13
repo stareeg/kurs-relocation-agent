@@ -650,12 +650,19 @@ async def test_final_judge_crash_continues_honestly():
 async def test_rework_is_one_step_with_judge_remark():
     """Доработка итога — один шаг в текущем плане с замечанием судьи, без пересборки плана.
 
-    До 16.11 провал отправлял в планировщик, тот собирал план с нуля и повторял всю работу
-    (стенд, запуски 16, 17, 21 — бюджет запуска кончался на доработке).
+    Перестройка может завершить задачу досрочно. Доработка должна идти первой,
+    даже если в старом плане остались шаги, которые предложили пропустить.
     """
     planner = CapturingChatModel(
         responses=[
-            AIMessage(content=json.dumps(_plan_spec(("s1", "Найти вакансии", "список вакансий"))))
+            AIMessage(
+                content=json.dumps(
+                    _plan_spec(
+                        ("s1", "Найти вакансии", "список вакансий"),
+                        ("s2", "Прочитать условия", "условия из карточки"),
+                    )
+                )
+            )
         ]
     )
     replanner = ScriptedChatModel(
@@ -697,8 +704,11 @@ async def test_rework_is_one_step_with_judge_remark():
     )
     assert state["stop_reason"] == "answered"
     assert state["reworks_used"] == 1
-    assert [s.id for s in state["plan"]] == ["s1", "r1"], "сделанный шаг остался, доработка — шагом"
-    assert all(s.status == "done" for s in state["plan"])
+    assert [(s.id, s.status) for s in state["plan"]] == [
+        ("s1", "done"),
+        ("r1", "done"),
+        ("s2", "todo"),
+    ]
     assert "вывод без опоры-цитаты" in state["plan"][1].done_criteria, "замечание судьи в критерии"
     assert len(planner.seen_prompts) == 2, "планировщик вызван один раз (system + human)"
     reworks = [e for e in collector.of_type("plan_changed") if e.payload["action"] == "rework"]

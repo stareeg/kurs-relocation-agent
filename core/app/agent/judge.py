@@ -445,7 +445,11 @@ def judge_node(
             elif reworks + 1 <= limits.max_judge_reworks:
                 out["reworks_used"] = reworks + 1
                 rework = rework_step(reworks + 1, reason)
-                out["plan"] = [*(state.get("plan") or []), rework]
+                plan = state.get("plan") or []
+                next_step = next(
+                    (index for index, step in enumerate(plan) if step.status == "todo"), len(plan)
+                )
+                out["plan"] = [*plan[:next_step], rework, *plan[next_step:]]
                 out["replan_reason"] = f"судья не принял итог: {reason}"
             else:
                 out["stop_reason"] = "judge_failed"
