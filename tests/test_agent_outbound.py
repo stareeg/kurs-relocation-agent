@@ -223,6 +223,7 @@ async def test_action_strips_link_even_if_caller_passed_it() -> None:
 def _plan() -> dict[str, Any]:
     return {
         "steps": [{"id": "s1", "title": "Поставить отклик", "done_criteria": "отклик в очереди"}],
+        "scope": "career",
         "note": "цель понята",
     }
 

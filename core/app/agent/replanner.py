@@ -16,7 +16,7 @@ from langchain_core.runnables import RunnableConfig
 from pydantic import BaseModel, Field
 
 from core.app.agent.budget import budget_from
-from core.app.agent.prompts import load_prompt
+from core.app.agent.prompts import load_prompt, with_history
 from core.app.agent.state import (
     AgentState,
     Observation,
@@ -76,7 +76,7 @@ def replan_node(model: BaseChatModel) -> Any:
     async def _replan(state: AgentState, config: RunnableConfig) -> dict[str, Any]:
         messages = [
             SystemMessage(content=load_prompt("replan")),
-            HumanMessage(content=replan_inputs(state)),
+            HumanMessage(content=with_history(replan_inputs(state), state)),
         ]
         try:
             spec = await _StructuredOutputRunnable(model, ReplanSpec, max_retries=1).ainvoke(

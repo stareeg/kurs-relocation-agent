@@ -37,7 +37,7 @@ from pydantic import BaseModel, Field
 
 from core.app.agent.budget import budget_from
 from core.app.agent.events import AgentEvent, RunObserver
-from core.app.agent.prompts import load_prompt
+from core.app.agent.prompts import load_prompt, with_history
 from core.app.agent.state import AgentState, Observation, PlanStep, RunLimits, done_steps_summary
 from core.domains.opportunities.work_terms import normalize_ws, quote_in_text
 from core.platform.llm.openrouter_chat import _StructuredOutputRunnable
@@ -317,11 +317,11 @@ def step_judge_inputs(step: PlanStep, observation: Observation, goal: str) -> st
     )
 
 
-def judge_step_call(step: PlanStep, observation: Observation, goal: str):
+def judge_step_call(step: PlanStep, observation: Observation, goal: str, *, state: AgentState):
     """Сообщения вызова судьи шага (отдельно — для тестов двойниками)."""
     return [
         SystemMessage(content=load_prompt("judge")),
-        HumanMessage(content=step_judge_inputs(step, observation, goal)),
+        HumanMessage(content=with_history(step_judge_inputs(step, observation, goal), state)),
     ]
 
 
@@ -389,8 +389,11 @@ def judge_node(
                 messages = [
                     SystemMessage(content=load_prompt("judge")),
                     HumanMessage(
-                        content=final_judge_inputs(
-                            state, failures, quotes, missing, partial, inflected
+                        content=with_history(
+                            final_judge_inputs(
+                                state, failures, quotes, missing, partial, inflected
+                            ),
+                            state,
                         )
                     ),
                 ]

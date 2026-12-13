@@ -159,16 +159,18 @@ def check_node(judge: BaseChatModel | None = None, observer: RunObserver | None 
     `fail` — шаг остаётся `todo` (ребро ведёт на повтор шага), `unverified` — судья
     недоступен: прежнее поведение (шаг закрыт), вердикт идёт как данные. После
     `max_failure_streak` неудач подряд ребро уводит на перестройку.
+    Успешная запись отклика и поиск по пустой базе завершаются по результату инструмента.
     """
 
     async def _check(state: AgentState, config: RunnableConfig) -> dict[str, Any]:
         observations = state.get("observations") or []
-        if not observations:
+        if not observations or state.get("stop_reason"):
             return {}
         last = observations[-1]
         plan: list[PlanStep] = list(state.get("plan") or [])
         budget = budget_from(config)
-        if _fails_without_judge(last):
+        empty_search = last.empty_vacancy_base and state.get("vacancy_search_only", False)
+        if _fails_without_judge(last) and not empty_search:
             verdict = JudgeVerdict(
                 level="step", verdict="fail", reason=f"ошибка инструмента: {last.error}"
             )
@@ -179,10 +181,16 @@ def check_node(judge: BaseChatModel | None = None, observer: RunObserver | None 
                 **budget.state_update(),
             }
         step = next((s for s in plan if s.id == last.step_id), None)
-        if step is not None and judge is not None and not budget.over_budget():
+        if empty_search:
+            verdict = JudgeVerdict(level="step", verdict="pass", reason="База вакансий пуста")
+        elif last.action_done:
+            verdict = JudgeVerdict(
+                level="step", verdict="pass", reason=last.answer or "Действие выполнено"
+            )
+        elif step is not None and judge is not None and not budget.over_budget():
             try:
                 spec = await _StructuredOutputRunnable(judge, JudgeSpec, max_retries=1).ainvoke(
-                    judge_step_call(step, last, state["goal"]), config=config
+                    judge_step_call(step, last, state["goal"], state=state), config=config
                 )
                 verdict = JudgeVerdict(level="step", verdict=spec.verdict, reason=spec.reason)
             except Exception as exc:  # noqa: BLE001 — сбой судьи не роняет шаг
@@ -208,21 +216,24 @@ def check_node(judge: BaseChatModel | None = None, observer: RunObserver | None 
                 "step_verdict": verdict.as_dict(),
                 **budget.state_update(),
             }
-        evidence = last.answer or "; ".join(last.summaries) or ""
-        plan = [
-            (
-                s.model_copy(update={"status": "done", "result": evidence})
-                if s.id == last.step_id
-                else s
-            )
-            for s in plan
-        ]
-        return {
+        finished = last.action_done or empty_search
+        evidence = verdict.reason if empty_search else (last.answer or "; ".join(last.summaries))
+        for i, step in enumerate(plan):
+            if step.id == last.step_id:
+                plan[i] = step.model_copy(update={"status": "done", "result": evidence})
+            elif finished and step.status == "todo":
+                plan[i] = step.model_copy(update={"status": "dropped"})
+        out = {
             "plan": plan,
             "failure_streak": 0,
             "step_verdict": verdict.as_dict(),
             **budget.state_update(),
         }
+        if finished:
+            out["stop_reason"] = "answered"
+        if empty_search:
+            out["answer"] = "В собранной базе пока нет доступных вакансий."
+        return out
 
     return _check
 
@@ -328,8 +339,7 @@ def confirm_node(base_context: ToolContext, observer: RunObserver | None, *, pau
     (последнее наблюдение — уже про результат действия, чек закроет шаг). «Да» с правкой —
     то же действие с текстом человека (`EDITABLE_PARAMS`). Перед карточкой, перед правкой
     и перед выполнением код вырезает чужие ссылки в письме (`check_outbound_text`):
-    работодателю уходит домен текстом, не адрес. «Нет» — наблюдение с ошибкой:
-    шаг останется открытым, агент перестроится.
+    работодателю уходит домен текстом, не адрес. «Нет» завершает запуск с отказом.
 
     Режим «подтверждать автоматически» (OQ-8, `auto_confirm` в состоянии): паузы нет,
     действие выполняется сразу, а событие `confirmation_resolved` с `auto` и карточкой
@@ -446,10 +456,18 @@ def confirm_node(base_context: ToolContext, observer: RunObserver | None, *, pau
             observer.emit(
                 AgentEvent(type="observation", payload=observation.model_dump(), node="confirm")
             )
-        return {
+        out = {
             "pending_action": None,
             "observations": [*(state.get("observations") or []), observation],
         }
+        if not approved:
+            out["answer"] = "Вы отклонили карточку. Отклик по ней отменён."
+            out["stop_reason"] = "answered"
+            out["plan"] = [
+                step.model_copy(update={"status": "dropped"}) if step.status == "todo" else step
+                for step in state.get("plan") or []
+            ]
+        return out
 
     return _confirm
 

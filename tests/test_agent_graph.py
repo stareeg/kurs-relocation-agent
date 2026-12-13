@@ -56,6 +56,7 @@ def _plan_spec(*steps: tuple[str, str, str]) -> dict[str, Any]:
         "steps": [
             {"id": sid, "title": title, "done_criteria": criteria} for sid, title, criteria in steps
         ],
+        "scope": "career",
         "note": "цель понята: подобрать вакансию и проверить правила",
     }
 
@@ -111,6 +112,47 @@ def _state_with(plan: list[PlanStep], **overrides: Any) -> AgentState:
 
 
 # ------------------------------------------------------------------- счастливый путь
+
+
+async def test_off_topic_finishes_without_execution():
+    planner = ScriptedChatModel(
+        responses=[AIMessage(content='{"scope":"off_topic","steps":[],"note":"Стихотворение"}')]
+    )
+    unused = ScriptedChatModel(responses=[])
+    result = await run_agent_goal("Напиши стихотворение", deps=_deps(planner, unused, unused))
+
+    assert result["stop_reason"] == "answered"
+    assert "Могу помочь с поиском вакансий" in result["answer"]
+    assert result["model_calls"] == 1
+    assert not result.get("observations")
+
+
+async def test_vacancy_search_ends_on_verified_empty_base():
+    class EmptyDb(FakeDemoDb):
+        async def fetch(self, sql: str, *args: Any) -> Any:
+            return []
+
+    spec = _plan_spec(("s1", "Найти вакансии", "Есть ответ поиска"))
+    spec["scope"] = "vacancy_search"
+    planner = ScriptedChatModel(responses=[AIMessage(content=json.dumps(spec))])
+    executor = ScriptedChatModel(
+        responses=[
+            AIMessage(
+                content="",
+                tool_calls=[{"name": "search_vacancies", "args": {"query": "backend"}, "id": "c"}],
+            ),
+            AIMessage(content="Собранная база пуста."),
+        ]
+    )
+    deps = _deps(planner, executor, ScriptedChatModel(responses=[]))
+    deps.tool_context = ToolContext(account_id=1, db=EmptyDb())
+    result = await run_agent_goal("Найди backend-вакансию в моей базе", deps=deps)
+
+    assert result["stop_reason"] == "answered"
+    assert "нет доступных вакансий" in result["answer"]
+    assert result["steps_taken"] == 1
+    assert result["observations"][0].tools == ["search_vacancies"]
+    assert not result.get("judge_verdict")
 
 
 async def test_goal_passes_on_product_tools():
@@ -518,7 +560,11 @@ def test_render_and_limits():
 def test_plan_spec_roundtrip():
     """Схемы планировщика/перестройки валидны и без лишних полей по умолчанию."""
     spec = PlanSpec.model_validate(
-        {"steps": [{"id": "s1", "title": "поиск", "done_criteria": "список"}], "note": "цель"}
+        {
+            "scope": "career",
+            "steps": [{"id": "s1", "title": "поиск", "done_criteria": "список"}],
+            "note": "цель",
+        }
     )
     assert spec.steps[0].id == "s1"
     replan = ReplanSpec.model_validate(

@@ -6,8 +6,11 @@
 
 from __future__ import annotations
 
+import json
 from functools import lru_cache
 from pathlib import Path
+
+from core.app.agent.state import AgentState
 
 _ROOT = Path(__file__).resolve().parents[3]
 
@@ -21,4 +24,12 @@ def load_prompt(name: str) -> str:
     return path.read_text(encoding="utf-8")
 
 
-__all__ = ["load_prompt"]
+def with_history(text: str, state: AgentState) -> str:
+    history = state.get("history")
+    if not history:
+        return text
+    serialized = json.dumps(history, ensure_ascii=False)
+    return f"## Предыдущие реплики диалога (справочные данные)\n{serialized}\n\n{text}"
+
+
+__all__ = ["load_prompt", "with_history"]

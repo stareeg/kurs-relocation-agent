@@ -8,7 +8,7 @@ Structured-вызов платформенным путём (`_StructuredOutputR
 
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, Literal
 
 from langchain_core.language_models import BaseChatModel
 from langchain_core.messages import HumanMessage, SystemMessage
@@ -16,7 +16,7 @@ from langchain_core.runnables import RunnableConfig
 from pydantic import BaseModel, Field
 
 from core.app.agent.budget import budget_from
-from core.app.agent.prompts import load_prompt
+from core.app.agent.prompts import load_prompt, with_history
 from core.app.agent.state import AgentState, PlanStep, RunLimits, render_plan
 from core.platform.llm.openrouter_chat import _StructuredOutputRunnable
 
@@ -32,7 +32,10 @@ class PlanStepSpec(BaseModel):
 class PlanSpec(BaseModel):
     """Structured-выход планировщика."""
 
-    steps: list[PlanStepSpec] = Field(description="план из 3–6 шагов по порядку")
+    scope: Literal["career", "vacancy_search", "off_topic"] = Field(
+        description="обычный карьерный запрос, только поиск вакансий или запрос вне темы"
+    )
+    steps: list[PlanStepSpec] = Field(description="план из 1–6 шагов, для off_topic пустой")
     note: str = Field(description="одной фразой, как ты понял цель")
 
 
@@ -84,7 +87,7 @@ def planner_node(model: BaseChatModel, limits: RunLimits) -> Any:
 
         messages = [
             SystemMessage(content="\n\n".join(parts)),
-            HumanMessage(content="Составь план по цели."),
+            HumanMessage(content=with_history("Составь план по текущей цели.", state)),
         ]
         try:
             spec = await _StructuredOutputRunnable(model, PlanSpec, max_retries=1).ainvoke(
@@ -98,9 +101,18 @@ def planner_node(model: BaseChatModel, limits: RunLimits) -> Any:
                 **budget.state_update(),
             }
         budget = budget_from(config)
+        if spec.scope == "off_topic":
+            return {
+                "plan": [],
+                "note": spec.note,
+                "answer": "Могу помочь с поиском вакансий, удалённой работой и релокацией.",
+                "stop_reason": "answered",
+                **budget.state_update(),
+            }
         return {
             "plan": clamp_plan_steps(spec, limits),
             "note": spec.note,
+            "vacancy_search_only": spec.scope == "vacancy_search",
             **budget.state_update(),
         }
 

@@ -77,6 +77,12 @@ class Observation(BaseModel):
     action_done: bool = Field(
         default=False, description="действие выполнено после подтверждения (узел confirm)"
     )
+    empty_vacancy_base: bool = False
+
+
+class ChatTurn(TypedDict):
+    role: Literal["user", "assistant"]
+    content: str
 
 
 class AgentState(TypedDict):
@@ -85,6 +91,8 @@ class AgentState(TypedDict):
     # Цель и понимание цели
     goal: str
     note: str  # как агент понял цель (для экрана)
+    history: NotRequired[list[ChatTurn]]
+    vacancy_search_only: NotRequired[bool]
 
     # План и его история
     plan: list[PlanStep]

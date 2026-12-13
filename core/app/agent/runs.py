@@ -30,7 +30,7 @@ from core.app.agent.budget import RunBudget, budget_from, put_budget, run_limits
 from core.app.agent.contracts import tool_fault_queues
 from core.app.agent.events import AgentEvent
 from core.app.agent.graph import AgentDeps, build_agent_graph, cancelled_answer, default_deps
-from core.app.agent.state import RunLimits
+from core.app.agent.state import ChatTurn, RunLimits
 from core.kernel.errors import InvalidInput, NotFound, StaleCard
 from core.platform.config.runtime import reset_current_agent_run_id, set_current_agent_run_id
 from core.platform.repo import agent_runs as runs_repo
@@ -272,6 +272,7 @@ class AgentRunsManager:
         account_id: int,
         goal: str,
         session_id: int | None = None,
+        history: list[ChatTurn] | None = None,
         auto_confirm: bool = False,
         tool_faults: dict[str, list[str]] | None = None,
     ) -> AgentRunRecord:
@@ -298,7 +299,9 @@ class AgentRunsManager:
         )
         self._live[record.id] = live
         live.task = asyncio.create_task(
-            self._run_loop(live, initial={"goal": goal, "auto_confirm": auto_confirm}),
+            self._run_loop(
+                live, initial={"goal": goal, "auto_confirm": auto_confirm, "history": history or []}
+            ),
             name=f"agent-run-{record.id}",
         )
         return record

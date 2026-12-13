@@ -35,7 +35,8 @@ from api.schemas import (
 )
 from api.security import AccountContext, require_account_context
 from core.app.agent.runs import TERMINAL_EVENT_TYPES, get_runs_manager
-from core.kernel.errors import DomainError
+from core.app.agent.state import ChatTurn
+from core.kernel.errors import DomainError, NotFound
 from core.platform.repo import agent_chats as chats_repo
 from core.platform.repo import agent_runs as runs_repo
 from core.platform.repo.settings import get_agent_confirm_mode, set_agent_confirm_mode
@@ -53,6 +54,8 @@ _SSE_MEDIA_TYPE = "text/event-stream"
 _HEARTBEAT_S = 15.0
 _LIVE_POLL_S = 0.25
 _DB_POLL_S = 1.5
+_HISTORY_TURNS = 8
+_HISTORY_TURN_CHARS = 1200
 
 
 def run_out(record: Any) -> AgentRunOut:
@@ -110,17 +113,33 @@ async def create_agent_run(
     manager = get_runs_manager()
     if not manager.ready:
         raise HTTPException(status_code=503, detail="Агент недоступен: чекпойнтер не поднят")
+    goal = body.goal.strip()
+    history: list[ChatTurn] = []
     try:
         if body.session_id is not None:
             session = await chats_repo.get_session(body.session_id, account_id=account.account_id)
             if session is None:
-                raise DomainError(f"Диалог {body.session_id} не найден", code="not_found")
+                raise NotFound(f"Диалог {body.session_id} не найден")
+            turns = await chats_repo.list_context(
+                body.session_id, account_id=account.account_id, limit=_HISTORY_TURNS + 1
+            )
+            # Веб сохраняет текущую реплику прямо перед созданием запуска.
+            if turns and turns[-1].role == "user" and turns[-1].content.strip() == goal:
+                turns.pop()
+            history = [
+                {
+                    "role": "assistant" if turn.role == "assistant" else "user",
+                    "content": turn.content[:_HISTORY_TURN_CHARS],
+                }
+                for turn in turns[-_HISTORY_TURNS:]
+            ]
         # Режим подтверждения (OQ-8) фиксируется на старте: переключатель меняет следующие запуски.
         mode = await get_agent_confirm_mode(account_id=account.account_id)
         record = await manager.start_run(
             account_id=account.account_id,
-            goal=body.goal.strip(),
+            goal=goal,
             session_id=body.session_id,
+            history=history,
             auto_confirm=mode == "auto",
             tool_faults=body.tool_faults,
         )

@@ -20,7 +20,7 @@ from core.app.agent.contracts import Tool, ToolContext
 from core.app.agent.events import RunObserver
 from core.app.agent.harness import build_step_agent
 from core.app.agent.outbound import check_outbound_text
-from core.app.agent.prompts import load_prompt
+from core.app.agent.prompts import load_prompt, with_history
 from core.app.agent.state import (
     AgentState,
     Observation,
@@ -106,7 +106,7 @@ def step_node(
         }
         try:
             out = await agent.ainvoke(
-                {"messages": [HumanMessage(content=step_user_task(state))]},
+                {"messages": [HumanMessage(content=with_history(step_user_task(state), state))]},
                 config=cast("RunnableConfig", run_config),
             )
         except Exception as exc:  # noqa: BLE001 — сбой шага это наблюдение с ошибкой, не падение графа

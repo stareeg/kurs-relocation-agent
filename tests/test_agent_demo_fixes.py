@@ -194,6 +194,24 @@ async def test_search_hint_tells_empty_base_from_no_match():
     assert "ослабьте фильтры" in miss["hint"] and "вакансий в базе: 7" in miss["hint"]
 
 
+async def test_search_does_not_treat_a_truncated_archived_sample_as_an_empty_base(monkeypatch):
+    class ArchivedDb(FakeDemoDb):
+        async def fetch(self, sql: str, *args: Any) -> Any:
+            rows = await super().fetch(sql, *args)
+            return [{**rows[0], "is_archived": True}]
+
+    monkeypatch.setattr("core.app.agent.tools._SEARCH_SCAN_LIMIT", 1)
+    result, error, _ = await execute_tool(
+        ToolCall(id="c1", name="search_vacancies", arguments={}),
+        ToolContext(account_id=1, db=ArchivedDb()),
+    )
+
+    assert error is None
+    assert result["total"] == 0
+    assert result["base_empty"] is False
+    assert "выборка ограничена" in result["hint"]
+
+
 # ------------------------------------------------------------------- экран
 
 

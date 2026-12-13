@@ -74,6 +74,7 @@ def _plan() -> str:
     return json.dumps(
         {
             "steps": [{"id": "s1", "title": "Найти вакансии", "done_criteria": "список вакансий"}],
+            "scope": "career",
             "note": "цель понята: найти вакансии",
         }
     )

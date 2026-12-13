@@ -40,6 +40,7 @@ def _plan_spec(*steps: tuple[str, str, str]) -> dict[str, Any]:
         "steps": [
             {"id": sid, "title": title, "done_criteria": criteria} for sid, title, criteria in steps
         ],
+        "scope": "career",
         "note": "цель понята: поставить отклик",
     }
 
@@ -147,17 +148,42 @@ async def test_pause_survives_graph_rebuild():
     assert final["pending_action"] is None
 
 
-async def test_rejection_keeps_step_open():
-    """«Нет»: наблюдение с ошибкой, шаг остаётся todo, агент продолжает без действия."""
+async def test_successful_approval_finishes_even_if_step_judge_would_retry():
+    db = FakeDemoDb()
+    executor = _executor()
+    executor.responses += executor.responses
+    deps = _deps(db, executor=executor)
+    deps.judge_step = ScriptedChatModel(
+        responses=[AIMessage(content='{"reason":"Отклик только в очереди","verdict":"fail"}')]
+    )
+    graph = build_agent_graph(deps, checkpointer=MemorySaver())
+    config = {"configurable": {"thread_id": "t-no-second-card"}}
+
+    paused = await graph.ainvoke({"goal": GOAL}, config=config)
+    card = paused["__interrupt__"][0].value
+    assert db.executed == []
+
+    final = await graph.ainvoke(
+        Command(resume={"approved": True, "action_id": card["action_id"]}), config=config
+    )
+
+    assert not final.get("__interrupt__"), "после записи отклика появилась вторая карточка"
+    assert final["stop_reason"] == "answered"
+    assert not (await graph.aget_state(config)).next
+    assert final["pending_action"] is None
+    assert final["plan"][0].status == "done"
+    assert "поставлен в очередь" in final["answer"]
+    assert sum("auto_apply_queue_overrides" in sql for sql, _ in db.executed) == 1
+
+
+async def test_rejection_finishes_without_another_card():
+    """«Нет» закрывает запуск и сохраняет причину отказа."""
     db = FakeDemoDb()
     saver = MemorySaver()
     config = {"configurable": {"thread_id": "t-reject"}}
-    # Перестройка после повтора шага заканчивает запуск; после отклонения шаг
-    # повторяется: исполнитель уже отработал скрипт, повтор отдаёт финальный текст.
-    graph = build_agent_graph(
-        _deps(db, replanner_responses=[AIMessage(content=json.dumps(_replan_spec("finish")))]),
-        checkpointer=saver,
-    )
+    executor = _executor()
+    executor.responses += executor.responses
+    graph = build_agent_graph(_deps(db, executor=executor), checkpointer=saver)
     paused = await graph.ainvoke({"goal": GOAL}, config=config)
     assert paused.get("__interrupt__")
 
@@ -166,7 +192,9 @@ async def test_rejection_keeps_step_open():
     assert db.executed == [], "отклонённое действие не пишется в базу"
     rejected = [o for o in final["observations"] if o.error and "отклонил" in o.error]
     assert rejected, "наблюдение про отклонение записано"
-    assert final["steps_taken"] == 2, "после отклонения шаг повторился (неудача ведёт к ретраю)"
+    assert not final.get("__interrupt__")
+    assert final["steps_taken"] == 1
+    assert final["plan"][0].status == "dropped"
 
 
 def _tiny_graph(db: FakeDemoDb, observer: Any | None = None) -> Any:

@@ -171,6 +171,39 @@ async def list_messages(
     return [_message_from_row(row) for row in rows]
 
 
+async def list_context(session_id: int, *, account_id: int, limit: int) -> list[AgentChatMessage]:
+    """История чата и ответы агента, которые хранятся в строках запусков."""
+    async with account_scope(account_id) as scoped:
+        rows = await scoped.fetch(
+            """
+            with recent_runs as (
+                select id, session_id, goal, answer, created_at, updated_at
+                from agent_runs
+                where session_id = $1 and account_id = $2
+                order by id desc limit $3
+            ), turns as (
+                select id, session_id, role, content, created_at
+                from agent_chat_messages where session_id = $1 and account_id = $2
+                union all
+                select id, session_id, 'assistant', answer, updated_at
+                from recent_runs where answer is not null and answer <> ''
+                union all
+                select r.id, r.session_id, 'user', r.goal, r.created_at from recent_runs r
+                where not exists (
+                    select 1 from agent_chat_messages m
+                    where m.session_id = $1 and m.account_id = $2 and m.role = 'user'
+                      and m.content = r.goal and m.created_at <= r.created_at
+                )
+            )
+            select * from turns order by created_at desc, id desc limit $3
+            """,
+            session_id,
+            account_id,
+            limit,
+        )
+    return [_message_from_row(row) for row in reversed(rows)]
+
+
 async def append_message(
     *, session_id: int, account_id: int, role: str, content: str
 ) -> AgentChatMessage:
@@ -214,6 +247,7 @@ __all__ = [
     "delete_session",
     "get_session",
     "list_messages",
+    "list_context",
     "list_sessions",
     "rename_session",
 ]

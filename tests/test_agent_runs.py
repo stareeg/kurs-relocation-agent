@@ -34,6 +34,7 @@ class InMemoryRunsStore:
     def __init__(self) -> None:
         self.runs: dict[int, AgentRunRecord] = {}
         self.events: list[AgentEventRecord] = []
+        self.event_written = asyncio.Event()
         self._next_run = 0
         self._next_event = 0
 
@@ -104,6 +105,7 @@ class InMemoryRunsStore:
                 id=self._next_event, run_id=run_id, type=type, payload=payload, node=node
             )
         )
+        self.event_written.set()
         return self._next_event
 
     async def list_events(
@@ -113,6 +115,15 @@ class InMemoryRunsStore:
 
     def event_types(self, run_id: int) -> list[str]:
         return [e.type for e in self.events if e.run_id == run_id]
+
+    async def wait_for_event(self, run_id: int, kind: str) -> AgentEventRecord:
+        async with asyncio.timeout(3):
+            while True:
+                for event in self.events:
+                    if event.run_id == run_id and event.type == kind:
+                        return event
+                self.event_written.clear()
+                await self.event_written.wait()
 
 
 def _deps_factory(db: FakeDemoDb, *, action: str = "queue") -> Any:
@@ -205,9 +216,8 @@ async def test_interrupt_then_approve_executes_action():
 
     waiting = await _settle(manager, record.id)
     assert waiting.status == "waiting_approval"
-    card_events = [e for e in store.events if e.type == "needs_confirmation"]
-    assert card_events and card_events[-1].run_id == record.id
-    card = card_events[-1].payload["card"]
+    event = await store.wait_for_event(record.id, "needs_confirmation")
+    card = event.payload["card"]
     assert card["action"] == "queue_application"
     assert card["action_id"].startswith("a_")
     assert card["expires_at"]

@@ -50,6 +50,7 @@ def _plan_spec(*steps: tuple[str, str, str]) -> dict[str, Any]:
         "steps": [
             {"id": sid, "title": title, "done_criteria": criteria} for sid, title, criteria in steps
         ],
+        "scope": "career",
         "note": "цель понята",
     }
 

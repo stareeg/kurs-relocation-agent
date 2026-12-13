@@ -367,7 +367,7 @@ def _job_card(job: Any) -> dict[str, Any]:
     return card
 
 
-def _search_hint(found: int, shown: int, base: int) -> dict[str, Any]:
+def _search_hint(found: int, shown: int, base: int, *, scan_complete: bool) -> dict[str, Any]:
     if found > shown:
         return {
             "hint": (
@@ -376,6 +376,8 @@ def _search_hint(found: int, shown: int, base: int) -> dict[str, Any]:
             )
         }
     if found == 0 and base == 0:
+        if not scan_complete:
+            return {"hint": "среди просмотренных вакансий нет доступных, выборка ограничена"}
         return {
             "hint": (
                 "в базе аккаунта нет вакансий; собрать их может только человек расширением "
@@ -515,11 +517,13 @@ async def search_vacancies(args: BaseModel, ctx: ToolContext) -> dict[str, Any]:
     ranked.sort(key=lambda item: (-item[0], item[1]))
     found = [job for _, _, job in ranked]
     items = [_job_card(job) for job in found[:MAX_RESULT_ITEMS]]
+    scan_complete = len(jobs) < _SEARCH_SCAN_LIMIT
     return {
         "items": items,
         "total": len(found),
         "shown": len(items),
-        **_search_hint(len(found), len(items), base),
+        "base_empty": base == 0 and scan_complete,
+        **_search_hint(len(found), len(items), base, scan_complete=scan_complete),
     }
 
 
@@ -860,6 +864,7 @@ class StepRecorder:
         self._open_errors: dict[str, tuple[str, str | None]] = {}
         self.vacancies: list[dict[str, Any]] = []
         self.pending: ConfirmationCard | None = None
+        self.empty_vacancy_base = False
 
     def _sync_last_error(self) -> None:
         if self._open_errors:
@@ -896,6 +901,8 @@ class StepRecorder:
         else:
             if self._open_errors.pop(tool.name, None) is not None:
                 self._sync_last_error()
+            if tool.name == "search_vacancies":
+                self.empty_vacancy_base = result.get("base_empty") is True
             self.summaries.append(f"{tool.name}: {short(result)}")
             items = result.get("items")
             if isinstance(items, list):
@@ -972,6 +979,7 @@ class StepRecorder:
             error=self.last_error,
             error_type=self.last_error_type if self.last_error else None,
             answer=answer,
+            empty_vacancy_base=self.empty_vacancy_base,
         )
 
 
