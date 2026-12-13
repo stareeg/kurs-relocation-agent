@@ -94,6 +94,7 @@ class AgentState(TypedDict):
     history: NotRequired[list[ChatTurn]]
     memory: NotRequired[list[str]]
     vacancy_search_only: NotRequired[bool]
+    application_requested: NotRequired[bool]
 
     # План и его история
     plan: list[PlanStep]

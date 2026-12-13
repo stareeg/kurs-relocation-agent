@@ -20,6 +20,7 @@ from core.app.agent.prompts import load_prompt, with_history
 from core.app.agent.state import (
     AgentState,
     Observation,
+    PlanStep,
     apply_replan,
     plan_diff,
     render_plan,
@@ -101,11 +102,17 @@ def replan_node(model: BaseChatModel) -> Any:
         }
         if spec.action == "rebuild":
             return {**base, "note": spec.reason}
-        if spec.action == "finish":
-            # Финал не правит план: статусы уже в состоянии, ответ соберёт финализация.
-            return {**base, "note": spec.reason}
         before = state.get("plan") or []
-        after = apply_replan(before, [s.model_dump() for s in spec.steps])
+        if spec.action == "finish":
+            after = _plan_application_card(state, before)
+            if after is None:
+                return {**base, "note": spec.reason}
+            base.update(
+                replan_action="continue",
+                replan_reason="Письмо готово. Осталось показать запрошенную карточку отклика.",
+            )
+        else:
+            after = apply_replan(before, [s.model_dump() for s in spec.steps])
         return {
             **base,
             "plan": after,
@@ -113,6 +120,33 @@ def replan_node(model: BaseChatModel) -> Any:
         }
 
     return _replan
+
+
+def _plan_application_card(state: AgentState, plan: list[PlanStep]) -> list[PlanStep] | None:
+    """После успешного черновика добавить один шаг для запрошенной карточки."""
+    if not state.get("application_requested") or state.get("auto_confirm"):
+        return None
+    observations = state.get("observations") or []
+    if not observations or any(step.id == "application_card" for step in plan):
+        return None
+    if any(item.step_id == "application_card" for item in observations):
+        return None
+    draft = observations[-1]
+    if draft.error is not None or "write_cover_letter" not in draft.tools:
+        return None
+    card = PlanStep(
+        id="application_card",
+        title="Показать карточку отклика",
+        done_criteria=(
+            "Вызвать queue_application с вакансией из текущей цели и готовым черновиком. "
+            "Если условия для отклика не выполнены, указать причину."
+        ),
+    )
+    finished_plan = [
+        step.model_copy(update={"status": "dropped"}) if step.status == "todo" else step
+        for step in plan
+    ]
+    return [*finished_plan, card]
 
 
 __all__ = ["ReplanSpec", "replan_inputs", "replan_node"]

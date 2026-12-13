@@ -33,8 +33,8 @@ class PlanStepSpec(BaseModel):
 class PlanSpec(BaseModel):
     """Structured-выход планировщика."""
 
-    scope: Literal["career", "vacancy_search", "off_topic"] = Field(
-        description="обычный карьерный запрос, только поиск вакансий или запрос вне темы"
+    scope: Literal["career", "vacancy_search", "application", "off_topic"] = Field(
+        description="карьерный запрос, поиск вакансий, явный запрос отклика или запрос вне темы"
     )
     steps: list[PlanStepSpec] = Field(description="план из 1–6 шагов, для off_topic пустой")
     note: str = Field(description="одной фразой, как ты понял цель")
@@ -114,10 +114,16 @@ def planner_node(model: BaseChatModel, limits: RunLimits, *, account_id: int | N
                 "stop_reason": "answered",
                 **budget.state_update(),
             }
+        application_requested = (
+            state.get("application_requested", False)
+            if current_plan
+            else spec.scope == "application"
+        )
         return {
             "plan": clamp_plan_steps(spec, limits),
             "note": spec.note,
             "vacancy_search_only": spec.scope == "vacancy_search",
+            "application_requested": application_requested,
             **budget.state_update(),
         }
 

@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import json
 from datetime import datetime, timedelta, timezone
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -94,6 +95,54 @@ def _deps(
 
 
 _QUEUE_ARGS = {"vacancy_id": "demo-101", "cover_note": NOTE}
+
+
+@pytest.mark.parametrize(
+    ("scope", "goal", "expected_card"),
+    [
+        ("application", "Подготовь письмо и отклик. Хочу сначала проверить карточку.", True),
+        ("career", "Покажи черновик письма. Отклик не нужен.", False),
+    ],
+)
+async def test_finish_after_draft_only_pauses_for_requested_application(
+    monkeypatch: pytest.MonkeyPatch, scope: str, goal: str, expected_card: bool
+):
+    async def draft_letter(*args: Any, **kwargs: Any) -> Any:
+        return SimpleNamespace(cover_letter_text=NOTE, lang="ru")
+
+    monkeypatch.setattr("core.app.scenarios.cover_letter.generate_for_job", draft_letter)
+    plan = _plan_spec(("s1", "Составить черновик", "письмо готово"))
+    plan["scope"] = scope
+    executor = ScriptedChatModel(
+        responses=[
+            AIMessage(
+                content="",
+                tool_calls=[
+                    {
+                        "id": "draft",
+                        "name": "write_cover_letter",
+                        "args": {"vacancy_id": "demo-101", "lang": "ru"},
+                    }
+                ],
+            ),
+            AIMessage(content="Черновик готов. Проверьте текст."),
+            *_executor().responses,
+        ]
+    )
+    db = FakeDemoDb()
+    graph = build_agent_graph(
+        _deps(db, planner_responses=[AIMessage(content=json.dumps(plan))], executor=executor),
+        checkpointer=MemorySaver(),
+    )
+    outcome = await graph.ainvoke({"goal": goal}, config={"configurable": {"thread_id": "draft"}})
+    interrupts = outcome.get("__interrupt__") or ()
+    if expected_card:
+        assert len(interrupts) == 1
+        assert interrupts[0].value["params"] == _QUEUE_ARGS
+    else:
+        assert not interrupts
+        assert outcome["stop_reason"] == "answered"
+    assert db.executed == []
 
 
 async def test_confirm_pauses_and_approval_executes_action():
