@@ -120,4 +120,5 @@ jobs:
           curl --fail --silent --show-error http://localhost:5173/health
           curl --fail --silent --show-error http://localhost:5173/eval/current/report.json |
             jq --exit-status '.summary.completed == 49'
-          docker compose --env-file .env -f deploy/compose.yaml exec -T api +            uv run --no-sync python -c 'from tools.eval.run import load_scenarios; assert len(load_scenarios()) == 15'
+          compose=(docker compose --env-file .env -f deploy/compose.yaml)
+          "${compose[@]}" exec -T api uv run --no-sync python -c 'from tools.eval.run import load_scenarios; assert len(load_scenarios()) == 15'
