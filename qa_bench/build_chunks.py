@@ -21,7 +21,7 @@ import json
 import re
 import sys
 from collections import Counter
-from dataclasses import asdict, dataclass
+from dataclasses import dataclass
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -59,6 +59,7 @@ class Source:
     url: str
     pages: int
     fetched_at: str
+    extraction_mode: str = "plain"
 
 
 def load_sources() -> list[Source]:
@@ -70,7 +71,9 @@ def load_sources() -> list[Source]:
             continue
         if Path(row["file"]).name in SKIP:
             continue
-        sources.append(Source(**{k: (v or "").strip() for k, v in row.items()}))
+        fields = {k: (v or "").strip() for k, v in row.items()}
+        fields["extraction_mode"] = fields.get("extraction_mode") or "plain"
+        sources.append(Source(**fields))
     return sources
 
 
@@ -80,8 +83,7 @@ def tokens_of(text: str, lang: str) -> int:
 
 def write_source_index() -> None:
     rows = [
-        {"country": row.country, "doc": row.doc_title, "url": row.url,
-         "fetched_at": row.fetched_at}
+        {"country": row.country, "doc": row.doc_title, "url": row.url, "fetched_at": row.fetched_at}
         for row in load_sources()
     ]
     SOURCES_PATH.write_text(json.dumps(rows, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
@@ -91,11 +93,14 @@ CACHE = DATA / "cache"
 """Текст страниц по mtime PDF: pypdf читает корпус три минуты, пересборки частые."""
 
 
-def extract_pages(path: Path) -> list[str]:
+def extract_pages(path: Path, extraction_mode: str = "plain") -> list[str]:
     import pickle
 
+    if extraction_mode not in ("plain", "layout"):
+        raise ValueError(f"{path.name}: неизвестный режим извлечения {extraction_mode!r}")
     CACHE.mkdir(parents=True, exist_ok=True)
-    cache_file = CACHE / f"{path.stem}.pkl"
+    cache_suffix = "" if extraction_mode == "plain" else f".{extraction_mode}"
+    cache_file = CACHE / f"{path.stem}{cache_suffix}.pkl"
     stamp = path.stat().st_mtime_ns
     if cache_file.is_file():
         cached = pickle.loads(cache_file.read_bytes())
@@ -107,7 +112,7 @@ def extract_pages(path: Path) -> list[str]:
     pages = []
     for page in reader.pages:
         try:
-            pages.append(page.extract_text() or "")
+            pages.append(page.extract_text(extraction_mode=extraction_mode) or "")
         except Exception:  # noqa: BLE001 — битая страница не должна ронять сборку
             pages.append("")
     cache_file.write_bytes(pickle.dumps((stamp, pages)))
@@ -195,7 +200,9 @@ def split_long(group: list[tuple[str, int]], lang: str) -> list[list[tuple[str, 
     """Статью длиннее MAX_TOKENS резать по предложениям с перекрытием."""
     page = group[0][1]
     text = " ".join(unit[0] for unit in group)
-    sentences = [part for sentence in _SENTENCE_RE.split(text) for part in _hard_split(sentence, lang)]
+    sentences = [
+        part for sentence in _SENTENCE_RE.split(text) for part in _hard_split(sentence, lang)
+    ]
     pieces: list[list[str]] = []
     current: list[str] = []
     size = 0
@@ -215,7 +222,9 @@ def split_long(group: list[tuple[str, int]], lang: str) -> list[list[tuple[str, 
 
 def build_document(source: Source, pages: list[str]) -> list[dict]:
     units = units_with_pages(pages)
-    groups = split_by_articles(units, start=1) if any(_HEADING_RE.match(u[0]) for u in units) else []
+    groups = (
+        split_by_articles(units, start=1) if any(_HEADING_RE.match(u[0]) for u in units) else []
+    )
     if not groups:
         groups = windows(units, source.lang)
     chunks: list[dict] = []
@@ -260,7 +269,7 @@ def check(sources: list[Source]) -> int:
     bad = 0
     for source in sources:
         path = DATA / source.file
-        pages = extract_pages(path)
+        pages = extract_pages(path, source.extraction_mode)
         text_pages = sum(1 for p in pages if len(p.strip()) >= MIN_TEXT_CHARS)
         ratio = text_pages / len(pages) if pages else 0.0
         flag = "ok" if ratio >= TEXT_PAGE_RATIO else "LOW TEXT"
@@ -280,7 +289,7 @@ def main() -> int:
         return check(sources)
     chunks: list[dict] = []
     for source in sources:
-        pages = clean_pages(extract_pages(DATA / source.file))
+        pages = clean_pages(extract_pages(DATA / source.file, source.extraction_mode))
         built = build_document(source, pages)
         chunks.extend(built)
         print(f"{source.country} {len(built):4} фрагментов  {source.doc_title}")
