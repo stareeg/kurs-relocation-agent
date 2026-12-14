@@ -83,7 +83,7 @@ describe("AgentRunCard", () => {
     const view = makeView({
       plan: [{ id: "s1", title: "Прочитать условия вакансии", status: "done" }],
       answer:
-        "**Итог:** вакансии нет, нашёл замену `demo-101`.\n\nЧто удалось:\n- Прочитал условия",
+        "Шаг s1 выполнен. Вакансии нет, нашёл замену `demo-101`.\n\nЧто удалось:\n- Прочитал условия",
       events: [
         ev(1, "step_started", { index: 1, step_id: "s1", title: "Прочитать условия вакансии" }),
         ev(2, "tool_called", {
@@ -97,7 +97,8 @@ describe("AgentRunCard", () => {
       ],
     })
     render(<AgentRunCard view={view} onShowWork={onShowWork} onRetry={onRetry} />)
-    expect(screen.getByText("Итог:").tagName).toBe("STRONG")
+    expect(screen.getByText(/Вакансии нет, нашёл замену/)).toBeTruthy()
+    expect(screen.queryByText(/Шаг s1 выполнен/)).toBeNull()
     expect(screen.queryByText(/Что удалось/)).toBeNull()
     expect(screen.queryByText(/вакансия no-such-job не найдена/)).toBeNull()
     fireEvent.click(screen.getByRole("button", { name: "Ход работы" }))

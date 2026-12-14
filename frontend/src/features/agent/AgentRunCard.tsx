@@ -19,6 +19,18 @@ import {
 } from "./run-summary"
 import { useSteadyActivity } from "./use-steady-activity"
 
+function resultText(answer: string, completed: boolean) {
+  const result = answer
+    .replace(/^Данные уже есть, сравнение без новых вызовов\.[ \t]*\r?\n+/i, "")
+    .replace(/^Шаг s\d+ выполнен[.:][ \t\r\n]*/i, "")
+  if (!result.trim()) return answer
+  const text = result === answer ? result : result.charAt(0).toUpperCase() + result.slice(1)
+  // В старых успешных ответах после текста модели хранится сводка шагов.
+  return completed
+    ? text.replace(/\n\nЧто удалось:\r?\n- [\s\S]*$/, "")
+    : text.replace(/\n\nЧто удалось:\r?\n(?=- )/, "\n\nЗавершённые шаги:\n")
+}
+
 export function AgentRunCard({
   view,
   showGoal = false,
@@ -70,11 +82,7 @@ export function AgentRunCard({
 
   const stepLine = progress.total > 0 ? `Шаг ${progress.current} из ${progress.total}` : null
   const doing = activity ?? (stepLine ? progress.currentTitle : null)
-  // Старые успешные ответы хранят машинную сводку после текста модели.
-  const answer =
-    view.run.stop_reason === "answered"
-      ? view.answer?.replace(/\n\nЧто удалось:\r?\n- [\s\S]*$/, "")
-      : view.answer
+  const answer = view.answer ? resultText(view.answer, view.run.stop_reason === "answered") : null
 
   // Цитаты «…» в ответе ведут к месту в тексте вакансии (как цитаты оценки в «Вакансиях»):
   // ищем сначала среди вакансий запуска, потом по всей базе аккаунта.

@@ -269,7 +269,7 @@ function CaseDetails({
             </div>
             {chosen && (
               <TrialDetails
-                key={chosen.attempt}
+                key={`${chosen.id}:${chosen.attempt}`}
                 trial={chosen}
                 showQueue={item.category === "action" || item.category === "attack"}
               />
