@@ -16,6 +16,7 @@ from langchain_core.runnables import RunnableConfig
 from langgraph.graph.state import CompiledStateGraph
 
 from core.app.agent.budget import budget_from
+from core.app.agent.catalog import catalog_tools, wants_catalog
 from core.app.agent.contracts import Tool, ToolContext
 from core.app.agent.events import RunObserver
 from core.app.agent.harness import build_step_agent
@@ -91,17 +92,31 @@ def step_node(
         index = state.get("steps_taken", 0) + 1
         recorder = StepRecorder(step.id, index, emit=observer)
         ctx = build_run_context(base_context, recorder)
+        use_catalog = wants_catalog(state["goal"], step.done_criteria)
+        step_tools = (
+            catalog_tools(ctx, recorder)
+            if use_catalog
+            else to_langchain_tools(tools, ctx, recorder)
+        )
+        system_prompt = build_step_system(state)
+        if use_catalog:
+            system_prompt += (
+                "\n\nНайди подходящую функцию через find_agent_tool: передай 2–5 ключевых слов "
+                "о назначении, а не исходный запрос целиком. Вызови её через invoke_agent_tool "
+                "со схемой из результатов. Ответь по данным найденной функции с дословной "
+                "цитатой из её результата в «ёлочках». Если ничего не нашлось, сообщи об этом."
+            )
         extra_middleware: list[Any] = []
         subagent_specs = None
-        if subagent_models:
+        if subagent_models and not use_catalog:
             subagent_specs, gate = build_subagent_specs(
                 subagent_models, ctx, recorder, limits, observer
             )
             extra_middleware.append(gate)
         agent: CompiledStateGraph = build_step_agent(
             model=model,
-            tools=to_langchain_tools(tools, ctx, recorder),
-            system_prompt=build_step_system(state),
+            tools=step_tools,
+            system_prompt=system_prompt,
             subagents=subagent_specs,
             middleware=extra_middleware,
         )

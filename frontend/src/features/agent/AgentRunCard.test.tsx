@@ -72,9 +72,32 @@ describe("AgentRunCard", () => {
     expect(screen.getByText(/читает условия Kestrel Analytics/)).toBeTruthy()
     expect(screen.getByRole("progressbar")).toBeTruthy()
     expect(screen.getByText(/^\d+:\d{2}$/)).toBeTruthy()
-    // Подробностей шага в ленте нет — они в панели.
-    expect(screen.queryByText("Найти вакансии")).toBeNull()
+    expect(screen.getByText("Найти вакансии")).toBeTruthy()
+    expect(screen.getByText("Проверить условия").closest("li")?.getAttribute("aria-current")).toBe(
+      "step",
+    )
     expect(screen.queryByRole("button", { name: /Запустить заново/ })).toBeNull()
+  })
+
+  it("показывает сбой поиска и переход на чтение по известному номеру", () => {
+    const view = makeView({
+      events: [
+        ev(1, "step_started", { index: 1, step_id: "s1", title: "Проверить условия" }),
+        ev(2, "tool_called", {
+          index: 1,
+          tool: "search_vacancies",
+          ok: false,
+          error_type: "unavailable",
+          error: "Поиск недоступен",
+        }),
+        ev(3, "tool_called", { index: 1, tool: "read_work_terms", ok: true }),
+        ev(4, "step_checked", { step_id: "s1", done: true }),
+      ],
+    })
+    render(<AgentRunCard view={view} />)
+    fireEvent.click(screen.getByText("Схема выполнения"))
+    expect(screen.getByText(/Сбой.*Поиск недоступен/)).toBeTruthy()
+    expect(screen.getByText(/Запасной шаг/).parentElement?.textContent).toContain("Условия найма")
   })
 
   it("итог: ответ markdown-ом, судья, ошибка инструмента в шапке, «Ход работы» открывает панель", () => {
@@ -100,8 +123,7 @@ describe("AgentRunCard", () => {
     expect(screen.getByText(/1 ошибка инструмента — обработано/)).toBeTruthy()
     expect(screen.getByText("Итог:").tagName).toBe("STRONG")
     expect(screen.getByText(/Судья: итог подтверждён/)).toBeTruthy()
-    // Текст ошибки — только в панели, в ленте его нет.
-    expect(screen.queryByText(/вакансия no-such-job не найдена/)).toBeNull()
+    expect(screen.getByText(/вакансия no-such-job не найдена/).closest("details")?.open).toBe(false)
     fireEvent.click(screen.getByRole("button", { name: /Ход работы · 2 действия/ }))
     expect(onShowWork).toHaveBeenCalledWith(1)
     fireEvent.click(screen.getByRole("button", { name: /Запустить заново/ }))
@@ -123,7 +145,12 @@ describe("AgentRunCard", () => {
       },
     })
     render(
-      <AgentRunCard view={view} vacancies={vacancies} onApprove={onApprove} onOpenVacancy={onOpen} />,
+      <AgentRunCard
+        view={view}
+        vacancies={vacancies}
+        onApprove={onApprove}
+        onOpenVacancy={onOpen}
+      />,
     )
     expect(screen.getByText("Ждёт подтверждения")).toBeTruthy()
     expect(screen.getByText("Поставить отклик в очередь автооткликов")).toBeTruthy()
@@ -139,7 +166,11 @@ describe("AgentRunCard", () => {
 
   it("упавший запуск: текст ошибки и «Повторить»", () => {
     const onRetry = vi.fn()
-    const view = makeView({ status: "failed", error: "сбой модели", run: { ...makeView({}).run, stop_reason: "model_error" } })
+    const view = makeView({
+      status: "failed",
+      error: "сбой модели",
+      run: { ...makeView({}).run, stop_reason: "model_error" },
+    })
     render(<AgentRunCard view={view} onRetry={onRetry} />)
     expect(screen.getByText("Ошибка")).toBeTruthy()
     expect(screen.getAllByText(/сбой модели/).length).toBeGreaterThan(0)
@@ -152,7 +183,10 @@ describe("AgentRunCard — U-1: правка письма, автоподтве�
   const card = {
     action: "queue_application",
     action_id: "a_91",
-    params: { vacancy_id: "demo-101", cover_note: "Здравствуйте! Пять лет пишу backend на Python и агентов." },
+    params: {
+      vacancy_id: "demo-101",
+      cover_note: "Здравствуйте! Пять лет пишу backend на Python и агентов.",
+    },
   }
 
   it("«Изменить текст»: правка в пределах 40–600 знаков уходит вместе с «да»", () => {
@@ -164,7 +198,9 @@ describe("AgentRunCard — U-1: правка письма, автоподтве�
     expect(box.value).toBe(card.params.cover_note)
     fireEvent.change(box, { target: { value: "Коротко" } })
     expect(screen.getByText(/не короче 40/)).toBeTruthy()
-    expect((screen.getByRole("button", { name: /Да, с этим текстом/ }) as HTMLButtonElement).disabled).toBe(true)
+    expect(
+      (screen.getByRole("button", { name: /Да, с этим текстом/ }) as HTMLButtonElement).disabled,
+    ).toBe(true)
     const edited = "Здравствуйте! Текст поправлен вручную: опыт с LLM-агентами и Postgres."
     fireEvent.change(box, { target: { value: edited } })
     fireEvent.click(screen.getByRole("button", { name: /Да, с этим текстом/ }))

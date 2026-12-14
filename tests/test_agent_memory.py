@@ -46,3 +46,22 @@ async def test_memory_is_idempotent_and_account_scoped(two_accounts):
     assert not await memory.forget(reader, saved.id)
     assert await memory.forget(author, saved.id)
     assert await memory.list_memory(author) == []
+
+
+@pytest.mark.db
+async def test_memory_link_is_account_scoped_and_deleted_with_endpoint(two_accounts):
+    owner, other = two_accounts
+    preference = await memory.remember(owner, "Предпочитаю B2B", "preference")
+    decision = await memory.remember(owner, "Выбрал проект в Грузии", "note")
+    unrelated = await memory.remember(other, "Не езжу в офис", "constraint")
+    assert preference.id and decision.id and unrelated.id
+    assert await memory.link_facts(owner, decision.id, unrelated.id) is None
+    link = await memory.link_facts(owner, decision.id, preference.id)
+    assert link is not None
+    assert await memory.link_facts(owner, preference.id, decision.id) == link
+    assert await memory.list_links(owner) == [link]
+    assert await memory.list_links(other) == []
+    assert not await memory.unlink_facts(other, link.left_id, link.right_id)
+    assert await memory.forget(owner, preference.id)
+    assert await memory.list_links(owner) == []
+    assert await memory.list_memory(owner) == [decision]

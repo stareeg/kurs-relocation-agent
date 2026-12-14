@@ -237,6 +237,7 @@ export function EvalPage() {
             caseId={params.get("case")}
             attempt={attempt}
             onSelect={selectCase}
+            canDownloadDataset={admin && savedId != null}
           />
         ) : (
           <p

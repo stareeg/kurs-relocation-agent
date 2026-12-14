@@ -96,6 +96,8 @@ CACHE = DATA / "cache"
 def extract_pages(path: Path, extraction_mode: str = "plain") -> list[str]:
     import pickle
 
+    if path.suffix == ".txt" and extraction_mode == "plain":
+        return [path.read_text(encoding="utf-8")]
     if extraction_mode not in ("plain", "layout"):
         raise ValueError(f"{path.name}: неизвестный режим извлечения {extraction_mode!r}")
     CACHE.mkdir(parents=True, exist_ok=True)

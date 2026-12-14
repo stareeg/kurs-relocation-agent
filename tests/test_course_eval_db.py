@@ -28,6 +28,28 @@ async def test_one_run_at_a_time_and_trial_cleanup(two_accounts):
     assert await course_evals.get_run(reader, run) is None
     account = await course_evals.make_trial_account(run)
     await course_evals.cleanup_trials(eval_id=run, account_id=account)
-    assert not await get_pool().fetchval("select exists(select 1 from accounts where id=$1)", account)
+    assert not await get_pool().fetchval(
+        "select exists(select 1 from accounts where id=$1)", account
+    )
     await course_evals.save_run(run, "completed", {})
     assert await course_evals.start_run(reader, "Other test", {}) is not None
+
+
+async def test_dataset_versions_are_immutable_and_account_scoped(two_accounts):
+    owner, other = two_accounts
+    version = "a" * 64
+    source = b"scenarios: [{id: one}]"
+    scenarios = [{"id": "one"}]
+    saved = await course_evals.add_dataset(owner, version, "sample.yaml", "yaml", source, scenarios)
+    repeated = await course_evals.add_dataset(
+        owner, version, "another.yaml", "yaml", source, scenarios
+    )
+    assert saved == repeated
+    assert await course_evals.get_dataset_file(owner, version) == (source, "yaml")
+    assert (await course_evals.get_dataset(owner, version)) == {
+        "filename": "sample.yaml",
+        "scenarios": scenarios,
+    }
+    assert await course_evals.list_datasets(other) == []
+    assert await course_evals.get_dataset(other, version) is None
+    assert await course_evals.get_dataset_file(other, version) is None

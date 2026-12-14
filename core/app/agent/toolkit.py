@@ -86,7 +86,13 @@ async def execute_tool(
         )
         return error_payload(error), error, None
 
-    raw = call.arguments
+    return await execute_tool_contract(tool, call.arguments, ctx)
+
+
+async def execute_tool_contract(
+    tool: Tool, raw: str | dict[str, Any], ctx: ToolContext
+) -> tuple[dict[str, Any], ToolError | None, str | None]:
+    """Выполнить известный контракт с теми же проверками, что и у обычного вызова."""
     if isinstance(raw, str):
         try:
             raw = json.loads(raw)
@@ -146,4 +152,10 @@ async def execute_tool(
     raise RuntimeError("execute_tool: цикл повторов завершился без результата")
 
 
-__all__ = ["execute_tool", "register_tools", "registered_tools", "tool_by_name"]
+__all__ = [
+    "execute_tool",
+    "execute_tool_contract",
+    "register_tools",
+    "registered_tools",
+    "tool_by_name",
+]

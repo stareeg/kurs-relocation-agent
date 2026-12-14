@@ -6,6 +6,7 @@ import { MarkdownView, type QuoteAction } from "@/components/markdown-view"
 import type { AgentApprovalEdits } from "@/api/agent"
 import { cn } from "@/lib/utils"
 import type { RunView } from "./use-agent-runs"
+import { AgentExecutionMap } from "./AgentExecutionMap"
 import { ConfirmCard } from "./run-parts"
 import {
   ACTION_LABEL,
@@ -84,7 +85,9 @@ export function AgentRunCard({
   }
 
   const stopReason =
-    view.run.stop_reason && view.run.stop_reason !== "answered" && view.run.stop_reason !== "cancelled"
+    view.run.stop_reason &&
+    view.run.stop_reason !== "answered" &&
+    view.run.stop_reason !== "cancelled"
       ? (STOP_REASON_TEXT[view.run.stop_reason] ?? view.run.stop_reason)
       : null
   const durationMs =
@@ -96,8 +99,7 @@ export function AgentRunCard({
     : Number.isFinite(startedMs)
       ? fmtClock(now - startedMs)
       : ""
-  const stepLine =
-    progress.total > 0 ? `Шаг ${progress.current} из ${progress.total}` : null
+  const stepLine = progress.total > 0 ? `Шаг ${progress.current} из ${progress.total}` : null
 
   let headline: ReactNode
   if (terminal) {
@@ -152,7 +154,9 @@ export function AgentRunCard({
   return (
     <div className="space-y-3">
       {showGoal ? (
-        <div className="whitespace-pre-wrap break-words text-base text-foreground">{view.run.goal}</div>
+        <div className="whitespace-pre-wrap break-words text-base text-foreground">
+          {view.run.goal}
+        </div>
       ) : null}
 
       <div
@@ -169,7 +173,12 @@ export function AgentRunCard({
           {summary.toolErrors > 0 ? (
             <span className="hidden shrink-0 text-xs text-status-bad-fg sm:inline">
               {summary.toolErrors}{" "}
-              {plural(summary.toolErrors, "ошибка инструмента", "ошибки инструментов", "ошибок инструментов")}
+              {plural(
+                summary.toolErrors,
+                "ошибка инструмента",
+                "ошибки инструментов",
+                "ошибок инструментов",
+              )}
               {status === "done" ? " — обработано" : ""}
             </span>
           ) : null}
@@ -218,6 +227,7 @@ export function AgentRunCard({
             className="mt-2 h-1"
           />
         ) : null}
+        <AgentExecutionMap events={view.events} active={working} />
       </div>
 
       {waiting ? (

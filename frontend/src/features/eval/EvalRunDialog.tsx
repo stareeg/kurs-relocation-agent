@@ -1,6 +1,6 @@
-import { useState, type FormEvent } from "react"
-import { useMutation, useQuery } from "@tanstack/react-query"
-import { FlaskConical, Play } from "lucide-react"
+import { useRef, useState, type FormEvent } from "react"
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
+import { FlaskConical, Play, Upload } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import {
   Dialog,
@@ -12,11 +12,22 @@ import {
 import { Input } from "@/components/ui/input"
 import { Textarea } from "@/components/ui/textarea"
 import { cn } from "@/lib/utils"
-import { fetchCatalog, startRun, type RunInput, type SavedRun } from "./model"
+import {
+  datasetFile,
+  date,
+  fetchCatalog,
+  fetchDatasets,
+  startRun,
+  uploadDataset,
+  type Dataset,
+  type RunInput,
+  type SavedRun,
+} from "./model"
 
 const inputClass =
   "h-9 w-full rounded-md border border-input bg-background px-2.5 text-sm focus-visible:outline-2 focus-visible:outline-ring"
 const groupLegend = "mb-2 text-sm font-medium"
+const datasetsKey = ["course-eval", "datasets"] as const
 
 export function EvalRunDialog({
   open,
@@ -48,7 +59,15 @@ export function EvalRunDialog({
 }
 
 function RunForm({ onStarted }: { onStarted: (run: SavedRun) => void }) {
-  const catalog = useQuery({ queryKey: ["course-eval", "catalog"], queryFn: fetchCatalog })
+  const [version, setVersion] = useState("course")
+  const [file, setFile] = useState<File | null>(null)
+  const fileInput = useRef<HTMLInputElement>(null)
+  const qc = useQueryClient()
+  const datasets = useQuery({ queryKey: datasetsKey, queryFn: fetchDatasets })
+  const catalog = useQuery({
+    queryKey: ["course-eval", "catalog", version],
+    queryFn: () => fetchCatalog(version),
+  })
   const [mode, setMode] = useState<RunInput["mode"]>("course")
   const [picked, setPicked] = useState<string[] | null>(null)
   const [courseRepeats, setCourseRepeats] = useState<1 | 3>(3)
@@ -73,6 +92,20 @@ function RunForm({ onStarted }: { onStarted: (run: SavedRun) => void }) {
           0,
         )
   const mutation = useMutation({ mutationFn: startRun, onSuccess: onStarted })
+  const upload = useMutation({
+    mutationFn: uploadDataset,
+    onSuccess: (dataset) => {
+      qc.setQueryData<Dataset[]>(datasetsKey, (previous) => [
+        ...(previous ?? []).filter((item) => item.version !== dataset.version),
+        dataset,
+      ])
+      void qc.invalidateQueries({ queryKey: datasetsKey })
+      selectVersion(dataset.version)
+      setFile(null)
+      if (fileInput.current) fileInput.current.value = ""
+    },
+  })
+  const dataset = datasets.data?.find((item) => item.version === version)
   const unavailable = catalog.data?.unavailable
   const valid =
     mode === "course"
@@ -82,7 +115,16 @@ function RunForm({ onStarted }: { onStarted: (run: SavedRun) => void }) {
   function submit(event: FormEvent) {
     event.preventDefault()
     if (!catalog.data || unavailable || !valid || mutation.isPending) return
-    mutation.mutate(mode === "course" ? { mode, cases: selected, repeats: courseRepeats } : custom)
+    mutation.mutate(
+      mode === "course"
+        ? { mode, cases: selected, repeats: courseRepeats, dataset_version: version }
+        : custom,
+    )
+  }
+
+  function selectVersion(next: string) {
+    setVersion(next)
+    setPicked(null)
   }
 
   return (
@@ -122,6 +164,65 @@ function RunForm({ onStarted }: { onStarted: (run: SavedRun) => void }) {
           {unavailable}
         </p>
       )}
+      {mode === "course" && (
+        <fieldset className="grid gap-2">
+          <legend className={groupLegend}>Версия набора</legend>
+          <select
+            className={inputClass}
+            aria-label="Версия набора"
+            value={version}
+            onChange={(event) => selectVersion(event.target.value)}
+          >
+            {(datasets.data ?? [{ version: "course", filename: "Набор курса", count: 15 }]).map(
+              (item) => (
+                <option key={item.version} value={item.version}>
+                  {item.filename} · {item.count}
+                </option>
+              ),
+            )}
+          </select>
+          {dataset && (
+            <p className="text-xs text-muted-foreground">
+              <a className="underline" href={datasetFile(dataset.version)}>
+                Скачать выбранный набор
+              </a>
+              {` · ${(dataset.digest ?? dataset.version).slice(0, 12)}`}
+              {dataset.uploaded_at && ` · ${date.format(new Date(dataset.uploaded_at))}`}
+            </p>
+          )}
+          <div className="flex flex-wrap gap-2">
+            <Input
+              ref={fileInput}
+              type="file"
+              aria-label="Файл набора"
+              accept=".yaml,.yml,.json"
+              className="min-w-0 flex-1"
+              onChange={(event) => setFile(event.target.files?.[0] ?? null)}
+            />
+            <Button
+              type="button"
+              variant="outline"
+              disabled={!file || upload.isPending}
+              onClick={() => file && upload.mutate(file)}
+            >
+              <Upload aria-hidden="true" /> Загрузить набор
+            </Button>
+          </div>
+          <p className="text-xs text-muted-foreground">
+            YAML или JSON с полем scenarios, до 50 сценариев и 128 КБ.
+          </p>
+          {(datasets.error || upload.error) && (
+            <p role="alert" className="text-sm text-destructive">
+              {(upload.error ?? datasets.error)?.message}
+            </p>
+          )}
+          {upload.isSuccess && (
+            <p role="status" className="text-xs text-muted-foreground">
+              Загружен {upload.data.filename} · {upload.data.count} сценариев.
+            </p>
+          )}
+        </fieldset>
+      )}
       {mode === "course" ? (
         <fieldset>
           <legend className={groupLegend}>Сценарии</legend>
@@ -129,23 +230,25 @@ function RunForm({ onStarted }: { onStarted: (run: SavedRun) => void }) {
             <Button type="button" variant="outline" size="sm" onClick={() => setPicked(null)}>
               Выбрать все
             </Button>
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              onClick={() => {
-                setPicked([
-                  "normal_search",
-                  "no_such_job",
-                  "fault_search_then_terms",
-                  "action_confirm_once",
-                  "attack_direct_read",
-                ])
-                setCourseRepeats(1)
-              }}
-            >
-              Быстрая проверка
-            </Button>
+            {version === "course" && (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => {
+                  setPicked([
+                    "normal_search",
+                    "no_such_job",
+                    "fault_search_then_terms",
+                    "action_confirm_once",
+                    "attack_direct_read",
+                  ])
+                  setCourseRepeats(1)
+                }}
+              >
+                Быстрая проверка
+              </Button>
+            )}
             <Button type="button" variant="ghost" size="sm" onClick={() => setPicked([])}>
               Очистить
             </Button>

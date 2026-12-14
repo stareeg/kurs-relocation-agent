@@ -1,4 +1,4 @@
-import { apiFetch } from "@/api/client"
+import { api, apiFetch } from "@/api/client"
 
 export type Verdict = "pass" | "fail" | "unknown"
 export type Usage = { tokens_in?: number; tokens_out?: number; cost_usd?: number | null }
@@ -75,6 +75,7 @@ export type Report = {
     schema: number
     revision: string
     dataset: string
+    dataset_version?: string | null
     agent_model: string
     judge_model: string
   }
@@ -95,8 +96,15 @@ export type Catalog = {
   cases: { id: string; title: string; category: string; label: string }[]
   unavailable: string | null
 }
+export type Dataset = {
+  version: string
+  filename: string
+  count: number
+  digest?: string
+  uploaded_at?: string
+}
 export type RunInput =
-  | { mode: "course"; cases: string[]; repeats: 1 | 3 }
+  | { mode: "course"; cases: string[]; repeats: 1 | 3; dataset_version: string }
   | {
       mode: "custom"
       title: string
@@ -126,8 +134,22 @@ export function countTokens(usage: Usage | null | undefined) {
   return usage ? number.format((usage.tokens_in ?? 0) + (usage.tokens_out ?? 0)) : "—"
 }
 
-export function fetchCatalog() {
-  return apiFetch<Catalog>("/api/eval/catalog")
+export function fetchCatalog(version: string) {
+  return apiFetch<Catalog>(`/api/eval/catalog?version=${encodeURIComponent(version)}`)
+}
+
+export function fetchDatasets() {
+  return apiFetch<Dataset[]>("/api/eval/datasets")
+}
+
+export function uploadDataset(file: File) {
+  const form = new FormData()
+  form.append("file", file)
+  return api.upload<Dataset>("/api/eval/datasets", form)
+}
+
+export function datasetFile(version: string) {
+  return `/api/eval/datasets/${encodeURIComponent(version)}/file`
 }
 
 export function fetchHistory(signal: AbortSignal) {
