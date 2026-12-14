@@ -107,6 +107,18 @@ describe("AgentRunCard", () => {
     expect(onRetry).toHaveBeenCalledWith("Проверь условия вакансии no-such-job")
   })
 
+  it("показывает найденные условия перед заметкой о сбое поиска", () => {
+    const view = makeView({
+      answer:
+        "Поиск по базе недоступен, поэтому условия прочитал по номеру dz2-101.\n\n" +
+        "Условия: B2B, «Удалённая работа из любой страны».",
+    })
+    render(<AgentRunCard view={view} />)
+    const paragraphs = screen.getByRole("article", { name: "Ответ агента" }).querySelectorAll("p")
+    expect(paragraphs[0]?.textContent).toContain("Условия: B2B")
+    expect(paragraphs[1]?.textContent).toContain("Поиск по базе недоступен")
+  })
+
   it("карточка подтверждения: название вакансии, решение уходит один раз", () => {
     const onApprove = vi.fn()
     const onOpen = vi.fn()

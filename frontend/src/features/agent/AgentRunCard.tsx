@@ -27,7 +27,13 @@ function resultText(answer: string, completed: boolean) {
   const text = result === answer ? result : result.charAt(0).toUpperCase() + result.slice(1)
   // В старых успешных ответах после текста модели хранится сводка шагов.
   return completed
-    ? text.replace(/\n\nЧто удалось:\r?\n- [\s\S]*$/, "")
+    ? text
+        .replace(/\n\nЧто удалось:\r?\n- [\s\S]*$/, "")
+        .replace(
+          /^(Поиск (?:по|в) базе[^\r\n]*(?:недоступен|не сработал)[^\r\n]*(?:чтени|прочитал)[^\r\n]*)\r?\n(?:[ \t]*\r?\n)*([\s\S]+)/i,
+          (_, note: string, findings: string) =>
+            `${findings.trimEnd()}\n\n${note.replace(/:$/, ".")}`,
+        )
     : text.replace(/\n\nЧто удалось:\r?\n(?=- )/, "\n\nЗавершённые шаги:\n")
 }
 
