@@ -55,7 +55,7 @@ describe("ChatPage — главный экран «Агент» (U-5)", () => {
   it("пустой экран: примеры целей без панели запуска", async () => {
     renderChat()
     expect(screen.getByRole("heading", { name: "Валютная удалёнка" })).toBeTruthy()
-    expect(screen.getByPlaceholderText("Опишите задачу для агента")).toBeTruthy()
+    expect(screen.getByRole("textbox", { name: "Запрос агенту" })).toBeTruthy()
     // Переключателя «Агент / Чат», выбора модели и вложений больше нет.
     expect(screen.queryByRole("button", { name: "Чат" })).toBeNull()
     expect(screen.queryByLabelText("Модель")).toBeNull()
@@ -64,7 +64,7 @@ describe("ChatPage — главный экран «Агент» (U-5)", () => {
     expect(screen.queryByRole("button", { name: "Новый диалог" })).toBeNull()
     expect(screen.getByRole("button", { name: /Диалоги/ })).toBeTruthy()
     expect(screen.queryByRole("complementary", { name: "Ход работы" })).toBeNull()
-    screen.getByRole("button", { name: "Проверить договор" }).click()
+    screen.getByRole("button", { name: "Проверить B2B и страну работы" }).click()
     expect(await screen.findByDisplayValue(/работать по B2B/)).toBeTruthy()
   })
 
@@ -176,6 +176,8 @@ describe("ChatPage — главный экран «Агент» (U-5)", () => {
     renderChat()
     expect(await screen.findByText("Вакансии нет в базе.")).toBeTruthy()
     expect(screen.getAllByText("2. Ошибка инструмента").length).toBeGreaterThan(0)
+    expect(screen.queryByRole("complementary", { name: "Ход работы" })).toBeNull()
+    fireEvent.click(screen.getByRole("button", { name: "Ход работы" }))
     const panel = screen.getByRole("complementary", { name: "Ход работы" })
     // Ошибка инструмента видна в панели без раскрытия ленты.
     expect(panel.textContent).toMatch(/вакансия no-such-job не найдена/)
@@ -184,10 +186,8 @@ describe("ChatPage — главный экран «Агент» (U-5)", () => {
     expect(screen.getAllByText(goal)).toHaveLength(2) // реплика + цель в шапке панели
     fireEvent.click(screen.getByRole("button", { name: "Свернуть панель «Ход работы»" }))
     expect(screen.queryByRole("complementary", { name: "Ход работы" })).toBeNull()
-    expect(localStorage.getItem("copilot.agent.work-panel")).toBe("0")
-    fireEvent.click(screen.getByRole("button", { name: "Открыть панель «Ход работы»" }))
+    fireEvent.click(screen.getByRole("button", { name: "Ход работы" }))
     expect(screen.getByRole("complementary", { name: "Ход работы" })).toBeTruthy()
-    expect(localStorage.getItem("copilot.agent.work-panel")).toBe("1")
   })
 
   it(
