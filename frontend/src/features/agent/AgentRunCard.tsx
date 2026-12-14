@@ -30,7 +30,7 @@ function resultText(answer: string, completed: boolean) {
     ? text
         .replace(/\n\nЧто удалось:\r?\n- [\s\S]*$/, "")
         .replace(
-          /^(Поиск (?:по|в) базе[^\r\n]*(?:недоступен|не сработал)[^\r\n]*(?:чтени|прочитал)[^\r\n]*)\r?\n(?:[ \t]*\r?\n)*([\s\S]+)/i,
+          /^(Поиск (?:по|в) базе[^\r\n]*(?:недоступен|не сработал)[^\r\n]*(?:чтени|прочитал|по номеру|по id)[^\r\n]*)\r?\n(?:[ \t]*\r?\n)*([\s\S]+)/i,
           (_, note: string, findings: string) =>
             `${findings.trimEnd()}\n\n${note.replace(/:$/, ".")}`,
         )
