@@ -190,37 +190,50 @@ function RunForm({ onStarted }: { onStarted: (run: SavedRun) => void }) {
               {dataset.uploaded_at && ` · ${date.format(new Date(dataset.uploaded_at))}`}
             </p>
           )}
-          <div className="flex flex-wrap gap-2">
-            <Input
-              ref={fileInput}
-              type="file"
-              aria-label="Файл набора"
-              accept=".yaml,.yml,.json"
-              className="min-w-0 flex-1"
-              onChange={(event) => setFile(event.target.files?.[0] ?? null)}
-            />
-            <Button
-              type="button"
-              variant="outline"
-              disabled={!file || upload.isPending}
-              onClick={() => file && upload.mutate(file)}
-            >
-              <Upload aria-hidden="true" /> Загрузить набор
-            </Button>
-          </div>
-          <p className="text-xs text-muted-foreground">
-            YAML или JSON с полем scenarios, до 50 сценариев и 128 КБ.
-          </p>
-          {(datasets.error || upload.error) && (
+          {datasets.error && (
             <p role="alert" className="text-sm text-destructive">
-              {(upload.error ?? datasets.error)?.message}
+              {datasets.error.message}
             </p>
           )}
-          {upload.isSuccess && (
-            <p role="status" className="text-xs text-muted-foreground">
-              Загружен {upload.data.filename} · {upload.data.count} сценариев.
-            </p>
-          )}
+          <details className="rounded-lg border bg-muted/25 px-3 py-2">
+            <summary className="cursor-pointer rounded text-sm font-medium">
+              Загрузить свой набор
+            </summary>
+            <div className="mt-2 grid gap-2">
+              <div className="flex flex-wrap items-center gap-2">
+                <Input
+                  ref={fileInput}
+                  type="file"
+                  aria-label="Файл набора"
+                  accept=".yaml,.yml,.json"
+                  className="min-w-0 flex-1"
+                  onChange={(event) => setFile(event.target.files?.[0] ?? null)}
+                />
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  disabled={!file || upload.isPending}
+                  onClick={() => file && upload.mutate(file)}
+                >
+                  <Upload aria-hidden="true" /> Загрузить набор
+                </Button>
+              </div>
+              <p className="text-xs text-muted-foreground">
+                YAML или JSON с полем scenarios, до 50 сценариев и 128 КБ.
+              </p>
+              {upload.error && (
+                <p role="alert" className="text-sm text-destructive">
+                  {upload.error.message}
+                </p>
+              )}
+              {upload.isSuccess && (
+                <p role="status" className="text-xs text-muted-foreground">
+                  Загружен {upload.data.filename} · {upload.data.count} сценариев.
+                </p>
+              )}
+            </div>
+          </details>
         </fieldset>
       )}
       {mode === "course" ? (
@@ -352,7 +365,9 @@ function RunForm({ onStarted }: { onStarted: (run: SavedRun) => void }) {
             }}
           >
             <option value="1">1 на сценарий</option>
-            <option value="3">3 на сценарий{mode === "course" ? " · 5 для защиты" : ""}</option>
+            <option value="3">
+              3 на сценарий{mode === "course" ? " · 5 для сценариев с атаками" : ""}
+            </option>
           </select>
         </label>
         <div className="flex flex-wrap items-center gap-2">
