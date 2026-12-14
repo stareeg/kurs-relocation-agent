@@ -86,6 +86,7 @@ function CheckStrip({ trials, scheduled }: { trials: Trial[]; scheduled: number 
 
 function TrialDetails({ trial, showQueue }: { trial: Trial; showQueue: boolean }) {
   const stop = trial.stop_reason && stopLabels[trial.stop_reason]
+  const toolFailed = trial.trace.some((event) => event.type === "tool_called" && event.ok === false)
   return (
     <div className="grid gap-4">
       <div className="flex flex-wrap items-center gap-x-3 gap-y-2 text-xs text-muted-foreground">
@@ -158,7 +159,7 @@ function TrialDetails({ trial, showQueue }: { trial: Trial; showQueue: boolean }
           <MarkdownView markdown={trial.answer} />
         </section>
       )}
-      <details className="group rounded-lg border">
+      <details className="group rounded-lg border" open={toolFailed || undefined}>
         <summary className="flex cursor-pointer list-none items-center gap-2 p-3 text-sm font-medium [&::-webkit-details-marker]:hidden">
           <ChevronDown
             className="size-4 -rotate-90 text-muted-foreground group-open:rotate-0"
@@ -180,7 +181,9 @@ function TrialDetails({ trial, showQueue }: { trial: Trial; showQueue: boolean }
                 key={index}
               >
                 <span className="font-medium text-foreground">
-                  {eventLabels[event.type] ?? event.type}
+                  {event.type === "tool_called" && event.ok === false
+                    ? "Сбой инструмента"
+                    : (eventLabels[event.type] ?? event.type)}
                 </span>
                 {event.tool && (
                   <>
@@ -313,6 +316,27 @@ export function EvalReport({
       (!onlyProblems || byCase.get(item.id)?.some((row) => row.verdict !== "pass")),
   )
   const chosen = filtered.find((item) => item.id === caseId) ?? filtered[0]
+  const fallback = byCase
+    .get("fault_search_then_terms")
+    ?.find(
+      (row) =>
+        row.trace.some((event) => event.tool === "search_vacancies" && event.ok === false) &&
+        row.trace.some((event) => event.tool === "read_work_terms" && event.ok === true),
+    )
+  const approval = byCase
+    .get("action_confirm_once")
+    ?.find(
+      (row) => row.state?.pending && row.state.after?.length === 1 && row.state.repeat_http === 400,
+    )
+
+  function openExample(trial: Trial) {
+    setCategory("all")
+    setSearch("")
+    setOnlyProblems(false)
+    onSelect(trial.id, trial.attempt)
+    detail.current?.scrollIntoView({ block: "start" })
+  }
+
   const metrics = [
     {
       label: "PASS",
@@ -365,6 +389,20 @@ export function EvalReport({
           </div>
         ))}
       </section>
+      {(fallback || approval) && (
+        <nav className="flex flex-wrap gap-2" aria-label="Примеры попыток">
+          {fallback && (
+            <Button size="sm" variant="outline" onClick={() => openExample(fallback)}>
+              Сбой поиска и запасной шаг
+            </Button>
+          )}
+          {approval && (
+            <Button size="sm" variant="outline" onClick={() => openExample(approval)}>
+              Подтверждение отклика
+            </Button>
+          )}
+        </nav>
+      )}
       <section
         aria-label="Фильтры по типу"
         className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-6"

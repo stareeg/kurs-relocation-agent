@@ -111,7 +111,7 @@ export function EvalPage() {
               to="/chat"
               className="mb-2 inline-flex items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground"
             >
-              <ArrowLeft className="size-4" aria-hidden="true" /> Агент
+              <ArrowLeft className="size-4" aria-hidden="true" /> Диалоги агента
             </Link>
             <h1 className="text-[1.75rem] font-semibold tracking-tight sm:text-4xl">
               Оценка качества
