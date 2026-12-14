@@ -507,15 +507,11 @@ def finalize_node(limits: RunLimits, observer: RunObserver | None = None) -> Any
 
 
 def _compose_answer(state: AgentState, stop: str) -> str:
-    """Текст итога: ответ модели или честный частичный (причина + что удалось + что осталось)."""
+    """Ответ модели или частичный итог при остановке."""
     if stop == "answered":
         observations = state.get("observations") or []
         last_answer = observations[-1].answer if observations else None
-        parts = [last_answer or state.get("note") or "Цель закрыта."]
-        done = done_steps_summary(state.get("plan") or [], observations)
-        if done != "(шаги не закрыты)":
-            parts.append(f"Что удалось:\n{done}")
-        return "\n\n".join(parts)
+        return last_answer or state.get("note") or "Готово."
     plan = state.get("plan") or []
     lines = [f"Не удалось закончить цель: {STOP_REASONS_TEXT.get(stop, stop)}."]
     if stop == "judge_failed":
@@ -525,7 +521,7 @@ def _compose_answer(state: AgentState, stop: str) -> str:
             lines.append(f"Причина судьи: {reason}")
     done = done_steps_summary(plan, state.get("observations") or [])
     if done != "(шаги не закрыты)":
-        lines.append(f"Что удалось:\n{done}")
+        lines.append(f"Завершённые шаги:\n{done}")
     remaining = [s.title for s in plan if s.status == "todo"]
     if remaining:
         lines.append("Что осталось:\n" + "\n".join(f"- {title}" for title in remaining))

@@ -101,6 +101,33 @@ describe("AgentWorkPanel", () => {
     ).toBe("false")
   })
 
+  it("показывает сбой, запасное чтение и вердикт при открытии панели", () => {
+    const fallbackView = {
+      ...view,
+      events: [
+        ev(1, "step_started", { index: 1, step_id: "s1", title: "Проверить условия" }),
+        ev(2, "tool_called", {
+          index: 1,
+          tool: "search_vacancies",
+          ok: false,
+          error_type: "unavailable",
+          error: "Поиск недоступен",
+        }),
+        ev(3, "tool_called", { index: 1, tool: "read_work_terms", ok: true }),
+        ev(4, "step_checked", { step_id: "s1", done: true }),
+        ev(5, "judge_verdict", { level: "final", verdict: "pass", reason: "Цитаты проверены" }),
+      ],
+    }
+    render(<AgentWorkPanel view={fallbackView} />)
+    expect(screen.getByText(/Сбой.*Поиск недоступен/)).toBeTruthy()
+    expect(screen.getByText(/Запасной шаг/).parentElement?.textContent).toContain("Условия найма")
+    expect(screen.getByText("Итог принят")).toBeTruthy()
+    expect(screen.getByText("Цитаты проверены")).toBeTruthy()
+    expect(screen.getByRole("button", { name: /Расход/ }).getAttribute("aria-expanded")).toBe(
+      "true",
+    )
+  })
+
   it("вакансии запуска с баллом агента, клик открывает карточку", () => {
     const onOpen = vi.fn()
     render(<AgentWorkPanel view={view} vacancies={vacancies} onOpenVacancy={onOpen} />)

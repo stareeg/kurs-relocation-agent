@@ -1,36 +1,41 @@
-import { useState, type ReactNode } from "react"
-import { AlertTriangle, ChevronRight, Loader2, RotateCcw, Square } from "lucide-react"
+import { useState } from "react"
+import { ChevronRight, Loader2, RotateCcw, Square } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Progress } from "@/components/ui/progress"
 import { MarkdownView, type QuoteAction } from "@/components/markdown-view"
 import type { AgentApprovalEdits } from "@/api/agent"
 import { cn } from "@/lib/utils"
 import type { RunView } from "./use-agent-runs"
-import { AgentExecutionMap } from "./AgentExecutionMap"
 import { ConfirmCard } from "./run-parts"
 import {
-  ACTION_LABEL,
   STATUS,
-  STOP_REASON_TEXT,
   TERMINAL,
   currentActivity,
   findQuoteVacancy,
-  fmtClock,
-  fmtDuration,
   planProgress,
-  plural,
   runVacancies,
   summarize,
-  vacancyName,
   type VacancyRef,
 } from "./run-summary"
-import { useNow } from "./use-now"
 import { useSteadyActivity } from "./use-steady-activity"
 
-// Запуск агента в ленте (U-5, PLAN 3.2): одна компактная строка «Шаг 2 из 5 · читает условия
-// Kestrel Analytics» с полосой по плану, пока агент работает; после итога — ответ, вердикт
-// судьи и карточка подтверждения. План, вызовы, вакансии и журнал — в правой панели «Ход
-// работы», строка «Ход работы · N действий» открывает её на этом запуске.
+function resultText(answer: string, completed: boolean) {
+  const result = answer
+    .replace(/^Данные уже есть, сравнение без новых вызовов\.[ \t]*\r?\n+/i, "")
+    .replace(/^Шаг s\d+ выполнен[.:][ \t\r\n]*/i, "")
+  if (!result.trim()) return answer
+  const text = result === answer ? result : result.charAt(0).toUpperCase() + result.slice(1)
+  // В старых успешных ответах после текста модели хранится сводка шагов.
+  return completed
+    ? text
+        .replace(/\n\nЧто удалось:\r?\n- [\s\S]*$/, "")
+        .replace(
+          /^(Поиск (?:по|в) базе[^\r\n]*(?:недоступен|не сработал)[^\r\n]*(?:чтени|прочитал)[^\r\n]*)\r?\n(?:[ \t]*\r?\n)*([\s\S]+)/i,
+          (_, note: string, findings: string) =>
+            `${findings.trimEnd()}\n\n${note.replace(/:$/, ".")}`,
+        )
+    : text.replace(/\n\nЧто удалось:\r?\n(?=- )/, "\n\nЗавершённые шаги:\n")
+}
 
 export function AgentRunCard({
   view,
@@ -74,9 +79,6 @@ export function AgentRunCard({
     working,
     view.run.id,
   )
-  const now = useNow(!terminal)
-  const startedMs = view.run.created_at ? Date.parse(view.run.created_at) : view.createdAtMs
-  const st = STATUS[status]
   const [stopping, setStopping] = useState(false)
   function stop() {
     if (!onStop || stopping) return
@@ -84,151 +86,30 @@ export function AgentRunCard({
     void Promise.resolve(onStop(view.run.id)).catch(() => setStopping(false))
   }
 
-  const stopReason =
-    view.run.stop_reason &&
-    view.run.stop_reason !== "answered" &&
-    view.run.stop_reason !== "cancelled"
-      ? (STOP_REASON_TEXT[view.run.stop_reason] ?? view.run.stop_reason)
-      : null
-  const durationMs =
-    terminal && view.run.created_at && view.run.updated_at
-      ? Date.parse(view.run.updated_at) - Date.parse(view.run.created_at)
-      : NaN
-  const clock = terminal
-    ? fmtDuration(durationMs)
-    : Number.isFinite(startedMs)
-      ? fmtClock(now - startedMs)
-      : ""
   const stepLine = progress.total > 0 ? `Шаг ${progress.current} из ${progress.total}` : null
+  const doing = activity ?? (stepLine ? progress.currentTitle : null)
+  const answer = view.answer ? resultText(view.answer, view.run.stop_reason === "answered") : null
 
-  let headline: ReactNode
-  if (terminal) {
-    headline = (
-      <>
-        <span className={cn("font-medium", st.tone)}>{st.label}</span>
-        {stopReason ? <span className="text-muted-foreground"> · {stopReason}</span> : null}
-        {summary.stepsTaken > 0 ? (
-          <span className="text-muted-foreground">
-            {" "}
-            · {summary.stepsTaken} {plural(summary.stepsTaken, "шаг", "шага", "шагов")}
-          </span>
-        ) : null}
-      </>
-    )
-  } else if (status === "waiting_approval") {
-    headline = (
-      <>
-        <span className={cn("font-medium", st.tone)}>{st.label}</span>
-        {stepLine ? <span className="text-muted-foreground"> · {stepLine}</span> : null}
-      </>
-    )
-  } else if (stepLine) {
-    const doing = activity ?? progress.currentTitle
-    headline = (
-      <>
-        <span className="font-medium text-foreground">{stepLine}</span>
-        {doing ? <span className="text-muted-foreground"> · {doing}</span> : null}
-      </>
-    )
-  } else {
-    headline = <span className="font-medium text-foreground">Составляет план</span>
-  }
-
-  // На узком экране — только «Ход работы ›», иначе статус в строке обрезается.
   // Цитаты «…» в ответе ведут к месту в тексте вакансии (как цитаты оценки в «Вакансиях»):
   // ищем сначала среди вакансий запуска, потом по всей базе аккаунта.
-  const preferred = view.answer ? runVacancies(view, summary, vacancies).map((v) => v.id) : []
+  const preferred = answer ? runVacancies(view, summary, vacancies).map((v) => v.id) : []
   const quoteAction: QuoteAction | undefined =
-    view.answer && onOpenVacancy && vacancies
+    answer && onOpenVacancy && vacancies
       ? (quote) => {
           const vid = findQuoteVacancy(quote, vacancies, preferred)
           return vid ? () => onOpenVacancy(vid, quote) : null
         }
       : undefined
 
-  const workCount =
-    summary.actions > 0
-      ? ` · ${summary.actions} ${plural(summary.actions, "действие", "действия", "действий")}`
-      : ""
-
   return (
-    <div className="space-y-3">
+    <article className="space-y-3" aria-label="Ответ агента">
       {showGoal ? (
-        <div className="whitespace-pre-wrap break-words text-base text-foreground">
+        <p className="whitespace-pre-wrap break-words text-base text-muted-foreground">
           {view.run.goal}
-        </div>
+        </p>
       ) : null}
 
-      <div
-        className={cn(
-          "rounded-xl border bg-card px-4 py-2.5 shadow-sm transition-colors",
-          selected ? "border-slate-300" : "border-border",
-        )}
-      >
-        <div className="flex items-center gap-3">
-          <span className={cn("size-2 shrink-0 rounded-full", st.dot)} />
-          <div className="min-w-0 flex-1 truncate text-sm" aria-live="polite">
-            {headline}
-          </div>
-          {summary.toolErrors > 0 ? (
-            <span className="hidden shrink-0 text-xs text-status-bad-fg sm:inline">
-              {summary.toolErrors}{" "}
-              {plural(
-                summary.toolErrors,
-                "ошибка инструмента",
-                "ошибки инструментов",
-                "ошибок инструментов",
-              )}
-              {status === "done" ? " — обработано" : ""}
-            </span>
-          ) : null}
-          {clock ? (
-            // На узком экране секундомер уступает место строке шага.
-            <span className="hidden shrink-0 text-xs text-muted-foreground tabular-nums sm:inline">
-              {clock}
-            </span>
-          ) : null}
-          {!terminal && onStop ? (
-            <button
-              type="button"
-              className="flex shrink-0 items-center gap-1 rounded-md px-1.5 py-0.5 text-xs text-muted-foreground hover:bg-muted hover:text-foreground disabled:opacity-50"
-              aria-label="Остановить запуск"
-              title="Остановить: агент запишет, что успел сделать; действие без «да» не выполнится"
-              disabled={stopping}
-              onClick={stop}
-            >
-              {stopping ? (
-                <Loader2 className="size-3 animate-spin" strokeWidth={2} />
-              ) : (
-                <Square className="size-3" strokeWidth={2.5} />
-              )}
-              Стоп
-            </button>
-          ) : null}
-          {onShowWork ? (
-            <button
-              type="button"
-              className="flex shrink-0 items-center gap-0.5 text-xs text-muted-foreground hover:text-foreground"
-              aria-label={`Ход работы${workCount}`}
-              onClick={() => onShowWork(view.run.id)}
-            >
-              <span>
-                Ход работы
-                {workCount ? <span className="hidden sm:inline">{workCount}</span> : null}
-              </span>
-              <ChevronRight className="size-3.5" strokeWidth={2} />
-            </button>
-          ) : null}
-        </div>
-        {!terminal && progress.total > 0 ? (
-          <Progress
-            value={progress.pct}
-            aria-label={stepLine ?? "Прогресс плана"}
-            className="mt-2 h-1"
-          />
-        ) : null}
-        <AgentExecutionMap events={view.events} active={working} />
-      </div>
+      {answer ? <MarkdownView markdown={answer} chat quoteAction={quoteAction} /> : null}
 
       {waiting ? (
         <ConfirmCard
@@ -239,58 +120,72 @@ export function AgentRunCard({
         />
       ) : null}
 
-      {view.answer ? <MarkdownView markdown={view.answer} chat quoteAction={quoteAction} /> : null}
+      {!answer && view.error ? (
+        <p role="alert" className="break-words text-sm text-status-bad-fg">
+          {view.error}
+        </p>
+      ) : null}
 
-      {summary.autoActions.map((a) => {
-        const vid = typeof a.params.vacancy_id === "string" ? a.params.vacancy_id : null
-        const ref = vid ? vacancies?.get(vid) : undefined
-        return (
-          <div key={a.id} className="text-sm text-muted-foreground">
-            Подтверждено автоматически: {ACTION_LABEL[a.action] ?? a.action}
-            {ref ? ` · ${vacancyName(ref)}` : vid ? ` · ${vid}` : ""}
+      {working || (status === "waiting_approval" && !waiting) ? (
+        <div className="space-y-2 rounded-lg bg-muted/50 px-3 py-2.5">
+          <div className="flex items-start gap-2">
+            <Loader2
+              className="mt-0.5 size-4 shrink-0 animate-spin text-muted-foreground motion-reduce:animate-none"
+              aria-hidden="true"
+            />
+            <p className="min-w-0 flex-1 text-sm font-medium" role="status">
+              {working ? (
+                <>
+                  {stepLine ?? (status === "queued" ? "В очереди" : "Составляю план")}
+                  {doing ? (
+                    <span className="font-normal text-muted-foreground"> · {doing}</span>
+                  ) : null}
+                </>
+              ) : (
+                STATUS.waiting_approval.label
+              )}
+            </p>
           </div>
-        )
-      })}
-
-      {view.error ? (
-        <div className="flex items-start gap-2 rounded-lg bg-status-bad-soft px-3 py-2 text-sm text-status-bad-fg">
-          <AlertTriangle className="mt-0.5 size-4 shrink-0" strokeWidth={2} />
-          <span className="min-w-0 break-words">{view.error}</span>
+          {progress.total > 0 ? (
+            <Progress value={progress.pct} aria-label="Прогресс плана" className="h-1" />
+          ) : null}
         </div>
       ) : null}
 
-      {summary.finalVerdict ? (
-        <div
-          title={summary.finalVerdict.reason ?? undefined}
-          className={cn(
-            "line-clamp-2 text-sm",
-            summary.finalVerdict.verdict === "pass"
-              ? "text-status-strong-fg"
-              : summary.finalVerdict.verdict === "fail"
-                ? "text-status-bad-fg"
-                : "text-muted-foreground",
-          )}
-        >
-          {summary.finalVerdict.verdict === "pass"
-            ? "Судья: итог подтверждён цитатами инструментов"
-            : summary.finalVerdict.verdict === "fail"
-              ? `Судья: итог не принят${summary.finalVerdict.reason ? ` — ${summary.finalVerdict.reason}` : ""}`
-              : "Судья: итог не проверялся"}
-        </div>
-      ) : null}
-
-      {terminal && onRetry ? (
-        <Button
-          size="sm"
-          variant="outline"
-          className="gap-1.5"
-          disabled={retryDisabled}
-          onClick={() => onRetry(view.run.goal)}
-        >
-          <RotateCcw className="size-3.5" strokeWidth={2} />
-          {status === "done" ? "Запустить заново" : "Повторить"}
-        </Button>
-      ) : null}
-    </div>
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+        {!terminal && onStop ? (
+          <Button size="sm" variant="outline" disabled={stopping} onClick={stop}>
+            {stopping ? (
+              <Loader2 className="animate-spin" aria-hidden="true" />
+            ) : (
+              <Square aria-hidden="true" />
+            )}
+            {stopping ? "Останавливаю…" : "Стоп"}
+          </Button>
+        ) : null}
+        {onShowWork ? (
+          <Button
+            size="sm"
+            variant={selected ? "secondary" : "ghost"}
+            className={cn("px-2", !selected && "text-muted-foreground")}
+            aria-expanded={selected}
+            onClick={() => onShowWork(view.run.id)}
+          >
+            Ход работы <ChevronRight aria-hidden="true" />
+          </Button>
+        ) : null}
+        {terminal && onRetry ? (
+          <Button
+            size="sm"
+            variant="ghost"
+            className="px-2 text-muted-foreground"
+            disabled={retryDisabled}
+            onClick={() => onRetry(view.run.goal)}
+          >
+            <RotateCcw aria-hidden="true" /> Повторить
+          </Button>
+        ) : null}
+      </div>
+    </article>
   )
 }

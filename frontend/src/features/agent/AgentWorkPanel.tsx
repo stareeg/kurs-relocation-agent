@@ -8,8 +8,11 @@ import { cn } from "@/lib/utils"
 import type { RunView } from "./use-agent-runs"
 import { runBudget, type RunBudgetView } from "./run-usage"
 import { Plan, PlanChanges, RunLog } from "./run-parts"
+import { AgentExecutionMap } from "./AgentExecutionMap"
 import {
+  ACTION_LABEL,
   STATUS,
+  STOP_REASON_TEXT,
   TERMINAL,
   fmtClock,
   fmtDuration,
@@ -17,6 +20,7 @@ import {
   plural,
   runVacancies,
   summarize,
+  vacancyName,
   vacancyPrefix,
   type ToolStat,
   type VacancyRef,
@@ -31,7 +35,7 @@ function PanelSection({
   children,
 }: {
   title: string
-  count: ReactNode
+  count?: ReactNode
   countTone?: string
   defaultOpen?: boolean
   children: ReactNode
@@ -245,6 +249,11 @@ export function AgentWorkPanel({
       })
     : null
 
+  const finalVerdict = summary.finalVerdict
+  const stop = view?.run.stop_reason
+  const stopReason =
+    stop && stop !== "answered" && stop !== "cancelled" ? (STOP_REASON_TEXT[stop] ?? stop) : null
+
   let meta = ""
   if (view) {
     const started = view.run.created_at ? Date.parse(view.run.created_at) : view.createdAtMs
@@ -307,6 +316,19 @@ export function AgentWorkPanel({
             <p className="line-clamp-3 text-sm text-foreground" title={view.run.goal}>
               {view.run.goal}
             </p>
+            {stopReason && <p className="text-sm text-status-bad-fg">{stopReason}</p>}
+            {view.error && <p className="break-words text-sm text-status-bad-fg">{view.error}</p>}
+            {summary.autoActions.map((action) => {
+              const id =
+                typeof action.params.vacancy_id === "string" ? action.params.vacancy_id : null
+              const vacancy = id ? vacancies?.get(id) : undefined
+              return (
+                <p key={action.id} className="text-sm text-muted-foreground">
+                  Подтверждено автоматически: {ACTION_LABEL[action.action] ?? action.action}
+                  {vacancy ? ` · ${vacancyName(vacancy)}` : id ? ` · ${id}` : ""}
+                </p>
+              )
+            })}
             {summary.understanding && (
               <p
                 className="line-clamp-2 text-xs text-muted-foreground"
@@ -343,6 +365,12 @@ export function AgentWorkPanel({
             ) : (
               <Empty>{view && !terminal ? "Агент составляет план…" : "Плана нет."}</Empty>
             )}
+          </PanelSection>
+        )}
+
+        {view?.events.some((event) => event.type === "step_started") && (
+          <PanelSection title="Выполнение">
+            <AgentExecutionMap events={view.events} active={view.status === "running"} />
           </PanelSection>
         )}
 
@@ -391,7 +419,7 @@ export function AgentWorkPanel({
 
         {summary.tools.length > 0 && (
           <PanelSection
-            title="Инструменты"
+            title="Вызовы инструментов"
             count={
               summary.toolErrors > 0
                 ? `${summary.actions} · ${summary.toolErrors} ${plural(summary.toolErrors, "ошибка", "ошибки", "ошибок")}`
@@ -408,6 +436,29 @@ export function AgentWorkPanel({
                 />
               ))}
             </ul>
+          </PanelSection>
+        )}
+
+        {finalVerdict && (
+          <PanelSection title="Вердикт">
+            <p
+              className={cn(
+                "text-sm font-medium",
+                finalVerdict.verdict === "pass" && "text-status-strong-fg",
+                finalVerdict.verdict === "fail" && "text-status-bad-fg",
+              )}
+            >
+              {finalVerdict.verdict === "pass"
+                ? "Итог принят"
+                : finalVerdict.verdict === "fail"
+                  ? "Итог не принят"
+                  : "Итог не проверен"}
+            </p>
+            {finalVerdict.reason && (
+              <p className="mt-1 break-words text-sm text-muted-foreground">
+                {finalVerdict.reason}
+              </p>
+            )}
           </PanelSection>
         )}
 

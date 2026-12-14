@@ -1,18 +1,5 @@
-/**
- * Агент — главный экран (U-5, раскладка Claude Cowork): диалоги живут в основном меню под
- * пунктом «Агент», в центре лента реплик и компактных карточек запусков с композером, справа
- * сворачиваемая панель «Ход работы» по выбранному запуску (по умолчанию — последнему).
- *
- * Один режим ввода: каждое сообщение — фоновый запуск агента с планом, инструментами и
- * подтверждением действий. Обычный чат с моделью остался в API для сравнения в eval (E-2),
- * его старые реплики в истории диалога показываются как есть. На узком экране диалоги и
- * панель открываются шторками.
- *
- * Лента держится внизу, пока пользователь сам не отмотал вверх: ResizeObserver на
- * содержимом ловит и новые реплики, и события запуска.
- */
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
-import { ArrowDown, ArrowUpRight, Copy, Menu, PanelRightOpen, Send, Square } from "lucide-react"
+import { ArrowDown, ArrowUpRight, Copy, Menu, Send } from "lucide-react"
 import { Link } from "react-router-dom"
 import { toast } from "sonner"
 import { ApiError } from "@/api/client"
@@ -24,7 +11,6 @@ import { Sheet, SheetContent, SheetTitle } from "@/components/ui/sheet"
 import { ConfirmDialog } from "@/components/ui/confirm-dialog"
 import { SegmentedControl } from "@/components/ui/segmented-control"
 import { MarkdownView } from "@/components/markdown-view"
-import { usePersistedBoolean } from "@/lib/use-persisted-boolean"
 import { useMediaQuery } from "@/lib/use-media-query"
 import { appendAgentChatMessage, createAgentChat, type AgentConfirmMode } from "@/api/agent"
 import type { Job } from "@/api/jobs"
@@ -42,8 +28,6 @@ import { useAgentRuns, type RunView } from "./use-agent-runs"
 import { useAgentSettings } from "./use-agent-settings"
 
 const MIGRATED_KEY = "copilot.agent-chat.migrated-v2"
-/** Панель «Ход работы» открыта/свёрнута на широком экране — переживает перезагрузку. */
-const PANEL_KEY = "copilot.agent.work-panel"
 /** С этой ширины панель стоит колонкой справа, уже — открывается шторкой. */
 const WIDE_QUERY = "(min-width: 1024px)"
 
@@ -59,16 +43,16 @@ const CONFIRM_OPTIONS = [
 
 const EXAMPLE_GOALS = [
   [
-    "Найти валютную удалёнку",
-    "Найди удалённые вакансии backend с оплатой в валюте и оцени самую подходящую",
+    "Найти удалёнку для Python-разработчика",
+    "Найди в моей базе удалённые вакансии Python-разработчика с оплатой в валюте. Покажи лучшую, вилку и ссылку.",
   ],
   [
-    "Проверить договор",
-    "Выбери подходящую удалённую вакансию в моей базе и проверь, можно ли работать по B2B. Приведи цитату.",
+    "Проверить B2B и страну работы",
+    "Проверь, позволяет ли самая высокооплачиваемая удалённая вакансия в моей базе работать по B2B и из каких стран. Приведи цитату и ссылку.",
   ],
   [
-    "Подготовить письмо",
-    "Подбери вакансию под мой профиль и напиши короткое сопроводительное письмо. Покажи черновик.",
+    "Посчитать, сколько останется из 3 000 GEL",
+    "Сколько я получу на руки из 3 000 GEL в месяц по трудовому договору в Грузии? Я иностранец без грузинского ПМЖ, льгот нет. Покажи удержания и официальные источники.",
   ],
 ]
 
@@ -157,7 +141,7 @@ export function AgentChat() {
 
   // ------------------------------------------------------------- панель «Ход работы»
   const wide = useMediaQuery(WIDE_QUERY, true)
-  const [panelOpen, setPanelOpen] = usePersistedBoolean(PANEL_KEY, true)
+  const [panelOpen, setPanelOpen] = useState(false)
   const [sheetOpen, setSheetOpen] = useState(false)
   // Запуск в панели: выбранный кликом по карточке, иначе последний в диалоге.
   const [selectedRunId, setSelectedRunId] = useState<number | null>(null)
@@ -166,6 +150,8 @@ export function AgentChat() {
     // Другой диалог — панель снова показывает его последний запуск (сброс во время рендера).
     setPrevSessionId(sessions.activeId)
     setSelectedRunId(null)
+    setPanelOpen(false)
+    setSheetOpen(false)
   }
   const runList = runs.runs
   const selectedIdx =
@@ -174,14 +160,11 @@ export function AgentChat() {
   const panelRun = panelIdx >= 0 ? runList[panelIdx] : null
   const panelShown = wide ? panelOpen && panelRun != null : sheetOpen
 
-  function openPanel() {
-    if (wide) setPanelOpen(true)
-    else setSheetOpen(true)
-  }
-
   function showWork(runId: number) {
+    const next = !panelShown || panelRun?.run.id !== runId
     setSelectedRunId(runId)
-    openPanel()
+    if (wide) setPanelOpen(next)
+    else setSheetOpen(next)
   }
 
   // Вакансии аккаунта по id: название вместо id в карточке подтверждения, список и балл
@@ -246,6 +229,7 @@ export function AgentChat() {
           if (!m.content.trim()) continue
           await appendAgentChatMessage(session.id, m.role, m.content.trim())
         }
+        sessions.setActiveId((active) => active ?? session.id)
         await sessions.refresh()
         toast.success("Старая история чата перенесена на сервер")
       } catch {
@@ -319,7 +303,6 @@ export function AgentChat() {
     void sendAgentRun(goal)
   }
 
-  /** «Стоп» (A-9): из строки запуска или кнопкой композера, пока агент работает. */
   async function stopRun(runId: number) {
     try {
       await runs.cancel(runId)
@@ -328,8 +311,6 @@ export function AgentChat() {
       throw err
     }
   }
-
-  const activeRun = runList.find((r) => !["done", "failed", "cancelled"].includes(r.status)) ?? null
 
   function retryRun(goal: string) {
     if (runs.hasActive) return
@@ -359,6 +340,7 @@ export function AgentChat() {
 
   const panel = (onClose?: () => void) => (
     <AgentWorkPanel
+      key={panelRun?.run.id}
       view={panelRun}
       runIndex={panelIdx + 1}
       runCount={runList.length}
@@ -388,18 +370,6 @@ export function AgentChat() {
             {title}
           </span>
           <AgentMemory />
-          {!panelShown && panelRun ? (
-            <Button
-              size="sm"
-              variant="ghost"
-              className="-mr-2 gap-1.5 text-muted-foreground"
-              aria-label="Открыть панель «Ход работы»"
-              onClick={openPanel}
-            >
-              <PanelRightOpen className="size-4" strokeWidth={2} />
-              Ход работы
-            </Button>
-          ) : null}
         </div>
 
         <div ref={scrollRef} onScroll={onScroll} className="min-h-0 flex-1 overflow-y-auto">
@@ -456,18 +426,12 @@ export function AgentChat() {
                 <h1 className="text-2xl font-semibold tracking-tight text-foreground sm:text-3xl">
                   Валютная удалёнка
                 </h1>
-                <p className="mt-2 text-sm leading-relaxed text-muted-foreground">
-                  Поиск вакансий, проверка условий и подготовка отклика.
-                </p>
                 {resumeEmpty || jobsEmpty ? (
                   <div className="mt-6 rounded-lg border border-status-warn-line bg-status-warn-soft p-4">
-                    <div className="text-sm font-medium text-foreground">
-                      Агенту пока не с чем работать
-                    </div>
-                    <ul className="mt-2 space-y-2 text-sm text-foreground">
+                    <ul className="space-y-2 text-sm text-foreground">
                       {resumeEmpty ? (
                         <li className="flex flex-wrap items-center justify-between gap-2">
-                          <span>Резюме пустое: агент не сможет оценить вакансии под вас.</span>
+                          <span>Для подбора по профилю добавьте резюме.</span>
                           <Button asChild size="sm" variant="outline">
                             <Link to="/resume">Заполнить резюме</Link>
                           </Button>
@@ -475,7 +439,7 @@ export function AgentChat() {
                       ) : null}
                       {jobsEmpty ? (
                         <li className="flex flex-wrap items-center justify-between gap-2">
-                          <span>В базе нет вакансий: искать будет не по чему.</span>
+                          <span>Для подбора добавьте вакансии.</span>
                           <Button asChild size="sm" variant="outline">
                             <Link to="/jobs">Добавить вакансии</Link>
                           </Button>
@@ -527,11 +491,8 @@ export function AgentChat() {
               <Textarea
                 value={text}
                 onChange={(e) => setText(e.target.value)}
-                placeholder={
-                  busy
-                    ? "Агент работает — дождитесь итога или подтвердите действие"
-                    : "Опишите задачу для агента"
-                }
+                aria-label="Запрос агенту"
+                placeholder="Например, сравни зарплаты в двух вакансиях"
                 className="max-h-48 min-h-12 resize-none border-0 bg-transparent p-1 text-base shadow-none focus-visible:ring-0 md:text-base"
                 autoFocus
                 onKeyDown={(e) => {
@@ -562,30 +523,16 @@ export function AgentChat() {
                   )}
                 </div>
                 <div className="flex-1" />
-                {busy && activeRun ? (
-                  <Button
-                    size="icon"
-                    type="button"
-                    variant="outline"
-                    className="size-8"
-                    aria-label="Остановить запуск"
-                    title="Остановить: агент запишет, что успел сделать"
-                    onClick={() => void stopRun(activeRun.run.id).catch(() => undefined)}
-                  >
-                    <Square className="size-3.5" strokeWidth={2.5} />
-                  </Button>
-                ) : (
-                  <Button
-                    size="icon"
-                    type="button"
-                    className="size-8"
-                    aria-label="Отправить"
-                    disabled={!canSend}
-                    onClick={send}
-                  >
-                    <Send className="size-4" strokeWidth={2} />
-                  </Button>
-                )}
+                <Button
+                  size="icon"
+                  type="button"
+                  className="size-8"
+                  aria-label="Отправить"
+                  disabled={!canSend}
+                  onClick={send}
+                >
+                  <Send className="size-4" strokeWidth={2} />
+                </Button>
               </div>
             </div>
           </div>

@@ -47,7 +47,8 @@ const vacancies = new Map([
 ])
 
 describe("AgentRunCard", () => {
-  it("живой запуск: «Шаг 2 из 3 · читает условия …», полоса и секундомер", () => {
+  it("показывает текущий шаг и позволяет остановить запуск", () => {
+    const onStop = vi.fn()
     const view = makeView({
       status: "running",
       live: true,
@@ -67,45 +68,22 @@ describe("AgentRunCard", () => {
         }),
       ],
     })
-    render(<AgentRunCard view={view} vacancies={vacancies} onShowWork={vi.fn()} />)
+    render(<AgentRunCard view={view} vacancies={vacancies} onShowWork={vi.fn()} onStop={onStop} />)
     expect(screen.getByText("Шаг 2 из 3")).toBeTruthy()
     expect(screen.getByText(/читает условия Kestrel Analytics/)).toBeTruthy()
     expect(screen.getByRole("progressbar")).toBeTruthy()
-    expect(screen.getByText(/^\d+:\d{2}$/)).toBeTruthy()
-    expect(screen.getByText("Найти вакансии")).toBeTruthy()
-    expect(screen.getByText("Проверить условия").closest("li")?.getAttribute("aria-current")).toBe(
-      "step",
-    )
-    expect(screen.queryByRole("button", { name: /Запустить заново/ })).toBeNull()
+    expect(screen.queryByText("Найти вакансии")).toBeNull()
+    fireEvent.click(screen.getByRole("button", { name: "Стоп" }))
+    expect(onStop).toHaveBeenCalledWith(1)
   })
 
-  it("показывает сбой поиска и переход на чтение по известному номеру", () => {
-    const view = makeView({
-      events: [
-        ev(1, "step_started", { index: 1, step_id: "s1", title: "Проверить условия" }),
-        ev(2, "tool_called", {
-          index: 1,
-          tool: "search_vacancies",
-          ok: false,
-          error_type: "unavailable",
-          error: "Поиск недоступен",
-        }),
-        ev(3, "tool_called", { index: 1, tool: "read_work_terms", ok: true }),
-        ev(4, "step_checked", { step_id: "s1", done: true }),
-      ],
-    })
-    render(<AgentRunCard view={view} />)
-    fireEvent.click(screen.getByText("Схема выполнения"))
-    expect(screen.getByText(/Сбой.*Поиск недоступен/)).toBeTruthy()
-    expect(screen.getByText(/Запасной шаг/).parentElement?.textContent).toContain("Условия найма")
-  })
-
-  it("итог: ответ markdown-ом, судья, ошибка инструмента в шапке, «Ход работы» открывает панель", () => {
+  it("показывает результат сохранённого запуска и открывает его ход работы", () => {
     const onShowWork = vi.fn()
     const onRetry = vi.fn()
     const view = makeView({
       plan: [{ id: "s1", title: "Прочитать условия вакансии", status: "done" }],
-      answer: "**Итог:** вакансии нет, нашёл замену `demo-101`.",
+      answer:
+        "Шаг s1 выполнен. Вакансии нет, нашёл замену `demo-101`.\n\nЧто удалось:\n- Прочитал условия",
       events: [
         ev(1, "step_started", { index: 1, step_id: "s1", title: "Прочитать условия вакансии" }),
         ev(2, "tool_called", {
@@ -119,15 +97,26 @@ describe("AgentRunCard", () => {
       ],
     })
     render(<AgentRunCard view={view} onShowWork={onShowWork} onRetry={onRetry} />)
-    expect(screen.getByText("Готово")).toBeTruthy()
-    expect(screen.getByText(/1 ошибка инструмента — обработано/)).toBeTruthy()
-    expect(screen.getByText("Итог:").tagName).toBe("STRONG")
-    expect(screen.getByText(/Судья: итог подтверждён/)).toBeTruthy()
-    expect(screen.getByText(/вакансия no-such-job не найдена/).closest("details")?.open).toBe(false)
-    fireEvent.click(screen.getByRole("button", { name: /Ход работы · 2 действия/ }))
+    expect(screen.getByText(/Вакансии нет, нашёл замену/)).toBeTruthy()
+    expect(screen.queryByText(/Шаг s1 выполнен/)).toBeNull()
+    expect(screen.queryByText(/Что удалось/)).toBeNull()
+    expect(screen.queryByText(/вакансия no-such-job не найдена/)).toBeNull()
+    fireEvent.click(screen.getByRole("button", { name: "Ход работы" }))
     expect(onShowWork).toHaveBeenCalledWith(1)
-    fireEvent.click(screen.getByRole("button", { name: /Запустить заново/ }))
+    fireEvent.click(screen.getByRole("button", { name: "Повторить" }))
     expect(onRetry).toHaveBeenCalledWith("Проверь условия вакансии no-such-job")
+  })
+
+  it("показывает найденные условия перед заметкой о сбое поиска", () => {
+    const view = makeView({
+      answer:
+        "Поиск по базе недоступен, поэтому условия прочитал по номеру dz2-101.\n\n" +
+        "Условия: B2B, «Удалённая работа из любой страны».",
+    })
+    render(<AgentRunCard view={view} />)
+    const paragraphs = screen.getByRole("article", { name: "Ответ агента" }).querySelectorAll("p")
+    expect(paragraphs[0]?.textContent).toContain("Условия: B2B")
+    expect(paragraphs[1]?.textContent).toContain("Поиск по базе недоступен")
   })
 
   it("карточка подтверждения: название вакансии, решение уходит один раз", () => {
@@ -152,7 +141,6 @@ describe("AgentRunCard", () => {
         onOpenVacancy={onOpen}
       />,
     )
-    expect(screen.getByText("Ждёт подтверждения")).toBeTruthy()
     expect(screen.getByText("Поставить отклик в очередь автооткликов")).toBeTruthy()
     expect(screen.getByText(/Подтвердить до/)).toBeTruthy()
     expect(screen.getByText("Сообщение работодателю")).toBeTruthy()
@@ -172,7 +160,6 @@ describe("AgentRunCard", () => {
       run: { ...makeView({}).run, stop_reason: "model_error" },
     })
     render(<AgentRunCard view={view} onRetry={onRetry} />)
-    expect(screen.getByText("Ошибка")).toBeTruthy()
     expect(screen.getAllByText(/сбой модели/).length).toBeGreaterThan(0)
     fireEvent.click(screen.getByRole("button", { name: /Повторить/ }))
     expect(onRetry).toHaveBeenCalledTimes(1)
@@ -221,22 +208,6 @@ describe("AgentRunCard — U-1: правка письма, автоподтве�
     expect(onApprove).toHaveBeenCalledWith(1, false, "a_91", undefined)
   })
 
-  it("действие без вопроса видно строкой в ленте", () => {
-    const view = makeView({
-      answer: "Отклик поставлен.",
-      events: [
-        ev(1, "run_started", { auto_confirm: true }),
-        ev(2, "confirmation_resolved", { approved: true, auto: true, card }),
-      ],
-    })
-    render(<AgentRunCard view={view} vacancies={vacancies} />)
-    expect(
-      screen.getByText(
-        "Подтверждено автоматически: Поставить отклик в очередь автооткликов · Senior LLM Engineer · Northwind Labs",
-      ),
-    ).toBeTruthy()
-  })
-
   it("цитата из ответа кликается и открывает вакансию, где она стоит", () => {
     const onOpen = vi.fn()
     const withText = new Map<string, VacancyRef>([
@@ -268,16 +239,17 @@ describe("AgentRunCard — A-9: «Стоп»", () => {
     const onStop = vi.fn(() => new Promise<void>(() => {}))
     const live = makeView({ status: "running", live: true })
     const { unmount } = render(<AgentRunCard view={live} onStop={onStop} />)
-    fireEvent.click(screen.getByRole("button", { name: "Остановить запуск" }))
-    fireEvent.click(screen.getByRole("button", { name: "Остановить запуск" }))
+    const stop = screen.getByRole("button", { name: "Стоп" })
+    fireEvent.click(stop)
+    fireEvent.click(stop)
     expect(onStop).toHaveBeenCalledTimes(1)
     expect(onStop).toHaveBeenCalledWith(1)
     unmount()
     render(<AgentRunCard view={makeView({})} onStop={onStop} />)
-    expect(screen.queryByRole("button", { name: "Остановить запуск" })).toBeNull()
+    expect(screen.queryByRole("button", { name: "Стоп" })).toBeNull()
   })
 
-  it("остановленный запуск: «Остановлено», частичный итог и «Повторить»", () => {
+  it("остановленный запуск: частичный итог и «Повторить»", () => {
     const onRetry = vi.fn()
     const view = makeView({
       status: "cancelled",
@@ -286,8 +258,6 @@ describe("AgentRunCard — A-9: «Стоп»", () => {
       events: [ev(1, "cancelled", { stop_reason: "cancelled" })],
     })
     render(<AgentRunCard view={view} onRetry={onRetry} />)
-    expect(screen.getByText("Остановлено")).toBeTruthy()
-    expect(screen.queryByText(/· cancelled/)).toBeNull()
     expect(screen.getByText(/запуск остановлен человеком/)).toBeTruthy()
     fireEvent.click(screen.getByRole("button", { name: /Повторить/ }))
     expect(onRetry).toHaveBeenCalledTimes(1)
