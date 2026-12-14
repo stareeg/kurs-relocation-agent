@@ -94,6 +94,7 @@ SIOnline-master
 # --- qa_bench: бенчмарк QA по базе знаний (NLP-проект). Манифест источников коммитим ---
 qa_bench/data/*
 !qa_bench/data/sources.csv
+!qa_bench/data/nbg_exchange_cancellation.txt
 qa_bench/results/**/*.jsonl
 qa_bench/__pycache__/
 qa_bench/datasets/_generate.log

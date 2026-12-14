@@ -41,7 +41,7 @@ RUN uv sync --frozen --no-dev
 COPY core/ core/
 COPY api/ api/
 COPY bot_app/ bot_app/
-COPY tools/eval/run.py tools/eval/report.py tools/eval/scenarios.yaml tools/eval/
+COPY tools/eval/run.py tools/eval/report.py tools/eval/datasets.py tools/eval/scenarios.yaml tools/eval/
 COPY tools/dz2/run_scenarios.py tools/dz2/
 COPY tests/data/dz2_*.json tests/data/injected_vacancy.json tests/data/
 

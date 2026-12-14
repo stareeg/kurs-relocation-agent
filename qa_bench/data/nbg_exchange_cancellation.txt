@@ -1,0 +1,3 @@
+Отмена наличного обмена валюты в Грузии. По разъяснению Национального банка Грузии обменный пункт обязан отменить операцию, если клиент обратился с просьбой об отмене в течение 30 минут после обмена и предъявил чек операции.
+
+Цитата из FAQ Нацбанка: within half an hour after the execution of the transaction with a request to cancel the transaction and submits the receipt of the transaction

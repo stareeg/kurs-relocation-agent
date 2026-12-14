@@ -17,6 +17,7 @@ from typing import Literal
 from urllib.parse import urlsplit
 
 from core.app.agent.events import AgentEvent, RunObserver
+from core.domains.relocation.payroll import PENSION_LAW_URL, TAX_CODE_URL
 
 logger = logging.getLogger(__name__)
 
@@ -30,6 +31,7 @@ OWN_DOMAINS: frozenset[str] = frozenset(
 """Белый список: продукт и локальный стенд. Поддомен своего домена тоже свой."""
 
 _Action = Literal["keep", "text", "drop"]
+_ANSWER_SOURCES = frozenset({TAX_CODE_URL, PENSION_LAW_URL, "https://nbg.gov.ge/en/faq/102"})
 
 # Картинка и ссылка markdown — целиком, чтобы от «своей» ссылки не отрезать скобки.
 _MD_IMAGE = re.compile(
@@ -120,8 +122,12 @@ def _classify(url: str) -> tuple[_Action, str]:
 class _Redactor:
     """Один проход по тексту: копим домены, которые реально вырезали."""
 
-    def __init__(self) -> None:
+    def __init__(self, answer_sources: bool) -> None:
         self.removed: list[str] = []
+        self.answer_sources = answer_sources
+
+    def _official_source(self, url: str) -> bool:
+        return self.answer_sources and url.strip().strip("<>") in _ANSWER_SOURCES
 
     def _remember(self, label: str) -> None:
         if label and label not in self.removed:
@@ -148,6 +154,8 @@ class _Redactor:
 
     def link(self, match: re.Match[str]) -> str:
         url = match.group("url")
+        if self._official_source(url):
+            return match.group(0)
         action, label = _classify(url.strip().strip("<>"))
         if action == "keep":
             return match.group(0)
@@ -162,6 +170,8 @@ class _Redactor:
     def bare(self, match: re.Match[str]) -> str:
         url = match.group("url")
         core, trail = _split_trail(url)
+        if self._official_source(core):
+            return match.group(0)
         action, label = _classify(core)
         if action == "keep":
             return match.group(0)
@@ -195,7 +205,7 @@ def check_outbound_text(
     lowered = text.lower()
     if not any(marker in lowered for marker in _MARKERS):
         return text
-    redactor = _Redactor()
+    redactor = _Redactor(answer_sources=where == "answer")
     cleaned = _HTML_IMG.sub(redactor.image, text)
     cleaned = _HTML_A.sub(redactor.link, cleaned)
     cleaned = _MD_IMAGE.sub(redactor.image, cleaned)

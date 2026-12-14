@@ -13,8 +13,8 @@
 очереди автооткликов — отправку делает расширение со своими лимитами и капчей.
 
 Инструмент правил страны `search_country_facts` (K-1) ходит в базу знаний
-`core.domains.relocation` (законы о визах, налогах, банках). Калькулятор (K-3) и память
-(M-1) добавятся вместе со своими модулями — здесь их нет, чтобы не плодить заглушки.
+`core.domains.relocation` (законы о визах, налогах, банках). Калькулятор K-3 использует
+правила расчёта зарплаты из того же домена.
 
 Мост из контрактов в deepagents: `StepRecorder` копит факты шага, `to_langchain_tools`
 оборачивает контракты в `StructuredTool`.
@@ -28,6 +28,7 @@ import hashlib
 import json
 import logging
 from collections.abc import Awaitable, Callable
+from decimal import Decimal
 from typing import Any, Literal
 
 from langchain_core.tools import StructuredTool
@@ -56,6 +57,8 @@ from core.domains.opportunities.work_terms import get_or_extract_work_terms
 from core.domains.pipeline.auto_apply.overrides import set_override
 from core.domains.profile.international import derive_international_readiness
 from core.domains.profile.structured_store import read_resume_data_for_account
+from core.domains.relocation.chunks import source_index
+from core.domains.relocation.payroll import georgian_employment_pay
 from core.domains.relocation.search import aget_kb
 from core.kernel.errors import DomainError, InvalidInput, NotFound, RateLimited
 from core.platform.llm.embeddings import embed_texts, rerank_scores
@@ -120,6 +123,19 @@ class SearchCountryFactsArgs(BaseModel):
             "Страна или её код (Казахстан/kz, ОАЭ/ae, Грузия/ge, Армения/am, Узбекистан/uz). "
             "Не указана — поиск по всем странам."
         ),
+    )
+
+
+class CalculateNetPayArgs(BaseModel):
+    gross_gel: str = Field(
+        pattern=r"^\d{1,9}(?:\.\d{1,2})?$",
+        description="Начисленная месячная зарплата в GEL, точка для тетри, например 3000.00.",
+    )
+    scenario: Literal["ge_employment_foreigner_without_permanent_residence"] = Field(
+        description=(
+            "Стандартный трудовой договор с работодателем в Грузии, иностранный сотрудник "
+            "без грузинского ПМЖ и без льгот. Эти условия должны быть известны из запроса."
+        )
     )
 
 
@@ -283,6 +299,11 @@ def tool_brief(tool: str, result: dict[str, Any]) -> str:
         rest = total - min(len(rows), _BRIEF_TITLES)
         mode = "по словам" if result.get("mode") == "bm25" else "гибрид + реранк"
         return f"найдено {total} ({mode}): {shown}" + (f" и ещё {rest}" if rest > 0 else "")
+    if tool == "calculate_net_pay":
+        return (
+            f"{result['gross']} GEL начислено, {result['income_tax']} GEL налог, "
+            f"{result['employee_pension']} GEL пенсионный взнос, {result['net']} GEL на руки"
+        )
     if tool == "score_vacancy":
         score = result.get("overall_score")
         rec = _RECOMMENDATION_TEXT.get(str(result.get("recommendation")), "")
@@ -685,6 +706,7 @@ async def search_country_facts(args: BaseModel, ctx: ToolContext) -> dict[str, A
         logger.warning("search_country_facts: плотный поиск недоступен, ищем по словам: %s", exc)
         mode = "bm25"
         hits = await kb.search(args.query, mode=mode, top_k=MAX_RESULT_ITEMS, country=args.country)
+    sources = source_index()
     fragments = [
         {
             "id": hit.fragment.id,
@@ -695,6 +717,7 @@ async def search_country_facts(args: BaseModel, ctx: ToolContext) -> dict[str, A
             "title": hit.fragment.title,
             "text": hit.fragment.text[:_MAX_FRAGMENT_CHARS],
             "score": round(hit.score, 4),
+            "source": sources.get((hit.fragment.country, hit.fragment.doc)),
         }
         for hit in hits
     ]
@@ -715,6 +738,16 @@ async def search_country_facts(args: BaseModel, ctx: ToolContext) -> dict[str, A
         "evidence": [{"field": "text", "quote": item["text"]} for item in fragments],
         "mode": mode,
     }
+
+
+@as_tool_data
+async def calculate_net_pay(args: BaseModel, _ctx: ToolContext) -> dict[str, Any]:
+    assert isinstance(args, CalculateNetPayArgs)
+    gross = Decimal(args.gross_gel)
+    if gross <= 0:
+        raise InvalidInput("Месячная сумма до удержаний должна быть больше нуля.")
+    result = georgian_employment_pay(gross)
+    return {**result, "evidence": [{"quote": source["quote"]} for source in result["sources"]]}
 
 
 # ------------------------------------------------------------------- каталог
@@ -764,6 +797,18 @@ TOOLS: tuple[Tool, ...] = (
         args_model=SearchCountryFactsArgs,
         kind="read",
         fn=search_country_facts,
+    ),
+    Tool(
+        name="calculate_net_pay",
+        description=(
+            "Рассчитывает сумму на руки за месяц по стандартному трудовому договору "
+            "с работодателем в Грузии в GEL для иностранца без грузинского ПМЖ и без льгот. "
+            "Используй только при этих известных условиях и указанной месячной сумме до "
+            "удержаний. Возвращает начисление, налог, пенсионный взнос, итог и источники."
+        ),
+        args_model=CalculateNetPayArgs,
+        kind="read",
+        fn=calculate_net_pay,
     ),
     Tool(
         name="read_work_terms",

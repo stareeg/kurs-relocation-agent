@@ -414,6 +414,7 @@ def test_every_tool_has_schema_and_demo_card() -> None:
         "read_profile",
         "search_vacancies",
         "search_country_facts",
+        "calculate_net_pay",
         "read_work_terms",
         "score_vacancy",
         "write_cover_letter",

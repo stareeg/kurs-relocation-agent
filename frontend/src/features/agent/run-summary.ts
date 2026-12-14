@@ -38,6 +38,13 @@ export const STATUS: Record<AgentRunStatus, { label: string; tone: string; dot: 
 const TOOL_LABEL: Record<string, string> = {
   read_profile: "Профиль",
   search_vacancies: "Поиск вакансий",
+  search_country_facts: "Поиск по базе знаний",
+  calculate_net_pay: "Расчёт суммы на руки",
+  find_agent_tool: "Поиск инструмента в каталоге",
+  city_timezone: "Часовой пояс города",
+  knowledge_sources: "Источники базы знаний",
+  saved_facts: "Факты из памяти",
+  resume_languages: "Языки из резюме",
   read_work_terms: "Условия найма",
   score_vacancy: "Оценка вакансии",
   write_cover_letter: "Сопроводительное письмо",

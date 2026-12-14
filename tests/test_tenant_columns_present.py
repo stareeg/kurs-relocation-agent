@@ -167,6 +167,8 @@ ACCOUNT_SCOPED = {
     "agent_chat_sessions",
     "agent_chat_messages",
     "course_eval_runs",  # личные запросы и результаты прогонов
+    "course_eval_datasets",  # загруженные владельцем версии наборов
+    "agent_memory_links",  # связи между фактами памяти аккаунта
 }
 
 # Один и тот же контент для всех аккаунтов по построению — объективные данные/кэш из
@@ -350,6 +352,8 @@ REQUIRED_ACCOUNT_SCOPED_TABLES = [
     "agent_chat_sessions",
     "agent_chat_messages",
     "course_eval_runs",
+    "course_eval_datasets",
+    "agent_memory_links",
 ]
 
 # Таблицы без колонки account_id, у которых тем не менее обязана быть включена RLS с самого

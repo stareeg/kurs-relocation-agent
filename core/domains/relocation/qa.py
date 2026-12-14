@@ -43,8 +43,8 @@ from core.kernel import ports
 
 logger = logging.getLogger(__name__)
 
-QUOTE_RE = re.compile(r"«([^«»]{8,300})»")
-"""Цитата ответа — «ёлочки» 8–300 знаков, как у судьи агента (core/app/agent/judge.py)."""
+QUOTE_RE = re.compile(r'''«[^«»\n]{8,300}»|“[^“”\n]{8,300}”|"[^"\n]{8,300}"''')
+"""Парные кавычки вокруг цитаты, в том числе английские в ответе по англоязычному источнику."""
 REFUSAL_PREFIX = "я не знаю"
 """Промпт требует начинать отказ с «Я не знаю» — по этой фразе отказ распознаёт код."""
 TOP_K = 5
@@ -183,7 +183,7 @@ def _citations(text: str, hits: list[Hit]) -> list[Citation]:
     """Адреса цитат: цитата относится к тому фрагменту, где она нашлась подстрокой."""
     normalized = [(hit, _norm(hit.fragment.text)) for hit in hits]
     citations: list[Citation] = []
-    for quote in dict.fromkeys(QUOTE_RE.findall(text or "")):
+    for quote in dict.fromkeys(match[1:-1] for match in QUOTE_RE.findall(text or "")):
         needle = _norm(quote)
         owner = next((hit for hit, body in normalized if needle in body), None)
         if owner is None:

@@ -11,11 +11,75 @@ async def list_runs(account_id: int) -> list[dict[str, Any]]:
         """
         select id, title, status, report->>'started_at' as started_at,
                report->'summary' as summary
-        from course_eval_runs where account_id = $1 order by id desc limit 30
+        from course_eval_runs where account_id = $1 order by id desc
         """,
         account_id,
     )
     return [row_to_dict(row) for row in rows]
+
+
+async def list_datasets(account_id: int) -> list[dict[str, Any]]:
+    rows = await get_pool().fetch(
+        """
+        select version, filename, uploaded_at, jsonb_array_length(scenarios) as count
+        from course_eval_datasets where account_id = $1 order by uploaded_at desc, version
+        """,
+        account_id,
+    )
+    return [row_to_dict(row) for row in rows]
+
+
+async def get_dataset(account_id: int, version: str) -> dict[str, Any] | None:
+    row = await get_pool().fetchrow(
+        "select filename, scenarios from course_eval_datasets "
+        "where account_id = $1 and version = $2",
+        account_id,
+        version,
+    )
+    return row_to_dict(row) if row is not None else None
+
+
+async def get_dataset_file(account_id: int, version: str) -> tuple[bytes, str] | None:
+    row = await get_pool().fetchrow(
+        "select source, extension from course_eval_datasets where account_id = $1 and version = $2",
+        account_id,
+        version,
+    )
+    return (row["source"], row["extension"]) if row else None
+
+
+async def add_dataset(
+    account_id: int,
+    version: str,
+    filename: str,
+    extension: str,
+    source: bytes,
+    scenarios: list[dict],
+) -> dict[str, Any]:
+    pool = get_pool()
+    await pool.execute(
+        """
+        insert into course_eval_datasets
+            (account_id, version, filename, extension, source, scenarios)
+        values ($1, $2, $3, $4, $5, $6) on conflict do nothing
+        """,
+        account_id,
+        version,
+        filename,
+        extension,
+        source,
+        scenarios,
+    )
+    row = await pool.fetchrow(
+        """
+        select version, filename, uploaded_at, jsonb_array_length(scenarios) as count
+        from course_eval_datasets where account_id = $1 and version = $2
+        """,
+        account_id,
+        version,
+    )
+    assert row is not None
+    return row_to_dict(row)
 
 
 async def get_run(account_id: int, eval_id: int) -> dict[str, Any] | None:

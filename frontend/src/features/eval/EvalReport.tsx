@@ -6,6 +6,7 @@ import { MarkdownView } from "@/components/markdown-view"
 import { cn } from "@/lib/utils"
 import {
   countTokens,
+  datasetFile,
   date,
   duration,
   number,
@@ -284,17 +285,20 @@ export function EvalReport({
   caseId,
   attempt,
   onSelect,
+  canDownloadDataset,
 }: {
   report: Report
   caseId: string | null
   attempt: number
   onSelect: (id: string, attempt?: number) => void
+  canDownloadDataset?: boolean
 }) {
   const [category, setCategory] = useState("all")
   const [search, setSearch] = useState("")
   const [onlyProblems, setOnlyProblems] = useState(false)
   const detail = useRef<HTMLDivElement>(null)
   const { summary, categories, meta } = report
+  const version = meta.dataset_version
   const byCase = useMemo(() => {
     const groups = new Map<string, Trial[]>()
     report.trials.forEach((trial) => groups.set(trial.id, [...(groups.get(trial.id) ?? []), trial]))
@@ -493,7 +497,13 @@ export function EvalReport({
           </dd>
           <dt>Набор</dt>
           <dd>
-            <code>{meta.dataset}</code>
+            {canDownloadDataset && version && /^(course|[a-f0-9]{64})$/.test(version) ? (
+              <a className="underline" href={datasetFile(version)}>
+                Скачать использованный набор · <code>{meta.dataset.slice(0, 12)}</code>
+              </a>
+            ) : (
+              <code>{meta.dataset}</code>
+            )}
           </dd>
           <dt>Обновлён</dt>
           <dd>{date.format(new Date(report.updated_at))}</dd>
