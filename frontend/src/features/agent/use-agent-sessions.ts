@@ -34,7 +34,11 @@ function saveActiveId(id: number | null) {
 
 export function useAgentSessions() {
   const [sessions, setSessions] = useState<AgentChatSession[]>([])
-  const [activeId, setActiveId] = useState<number | null>(loadActiveId)
+  // undefined — ещё выбираем первый диалог, null — пользователь открыл новый.
+  const [selection, setActiveId] = useState<number | null | undefined>(
+    () => loadActiveId() ?? undefined,
+  )
+  const activeId = selection ?? null
   const [loading, setLoading] = useState(true)
 
   const refresh = useCallback(async (): Promise<AgentChatSession[]> => {
@@ -42,7 +46,7 @@ export function useAgentSessions() {
       const items = await listAgentChats()
       setSessions(items)
       setActiveId((cur) => {
-        if (cur != null && items.some((s) => s.id === cur)) return cur
+        if (cur === null || items.some((s) => s.id === cur)) return cur
         return items[0]?.id ?? null
       })
       return items
@@ -87,7 +91,9 @@ export function useAgentSessions() {
     if (!clean) return false
     try {
       const updated = await renameAgentChat(id, clean)
-      setSessions((cur) => cur.map((s) => (s.id === id ? { ...s, title: updated.title ?? clean } : s)))
+      setSessions((cur) =>
+        cur.map((s) => (s.id === id ? { ...s, title: updated.title ?? clean } : s)),
+      )
       return true
     } catch {
       return false

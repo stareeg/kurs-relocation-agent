@@ -229,6 +229,7 @@ export function AgentChat() {
           if (!m.content.trim()) continue
           await appendAgentChatMessage(session.id, m.role, m.content.trim())
         }
+        sessions.setActiveId((active) => active ?? session.id)
         await sessions.refresh()
         toast.success("Старая история чата перенесена на сервер")
       } catch {
