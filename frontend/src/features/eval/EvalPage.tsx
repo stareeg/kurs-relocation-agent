@@ -7,6 +7,7 @@ import { Progress } from "@/components/ui/progress"
 import { useAuthStatusQuery } from "@/features/auth/use-auth-status"
 import { EvalReport } from "./EvalReport"
 import { EvalRunDialog } from "./EvalRunDialog"
+import type { TrialView } from "./EvalTrial"
 import {
   cancelRun,
   date,
@@ -82,11 +83,13 @@ export function EvalPage() {
     setParams(value === "current" ? {} : { run: value })
   }
 
-  function selectCase(id: string, attempt?: number) {
+  function selectCase(id: string, attempt?: number, view?: TrialView) {
     const next = new URLSearchParams(params)
     next.set("case", id)
     if (attempt != null) next.set("attempt", String(attempt))
     else next.delete("attempt")
+    if (view) next.set("view", view)
+    else next.delete("view")
     setParams(next, { replace: true, preventScrollReset: true })
   }
 
@@ -101,25 +104,28 @@ export function EvalPage() {
   const progress = savedId != null && admin ? saved.data : null
   const summary = report?.summary
   const attempt = Number(params.get("attempt")) || 0
+  const requestedView = params.get("view")
+  const view =
+    requestedView === "trace" || requestedView === "checks" || requestedView === "answer"
+      ? requestedView
+      : null
 
   return (
-    <main className="min-h-dvh bg-[#f7f8f6] px-4 py-5 text-foreground sm:px-7 sm:py-7">
-      <div className="mx-auto grid max-w-6xl gap-3.5">
-        <header className="flex flex-wrap items-end justify-between gap-3 pb-1">
-          <div>
-            <Link
-              to="/chat"
-              className="mb-2 inline-flex items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground"
-            >
-              <ArrowLeft className="size-4" aria-hidden="true" /> Диалоги агента
-            </Link>
-            <h1 className="text-[1.75rem] font-semibold tracking-tight sm:text-4xl">
-              Оценка качества
-            </h1>
-          </div>
+    <main className="min-h-dvh bg-[#f5f7f3] px-3 py-5 text-foreground sm:px-7 sm:py-8">
+      <div className="mx-auto grid max-w-6xl gap-3 sm:gap-4">
+        <header className="grid grid-cols-[minmax(0,1fr)_auto] items-end gap-x-2 gap-y-1">
+          <Link
+            to="/chat"
+            className="col-start-1 row-start-1 inline-flex w-fit items-center gap-1.5 self-center text-sm text-muted-foreground hover:text-emerald-900"
+          >
+            <ArrowLeft className="size-4" aria-hidden="true" /> Диалоги агента
+          </Link>
+          <h1 className="col-span-2 col-start-1 row-start-2 text-[1.75rem] leading-tight font-semibold tracking-tight sm:col-span-1 sm:text-[2.4rem]">
+            Оценка качества
+          </h1>
           {admin ? (
             <Button
-              className="bg-emerald-800 text-white hover:bg-emerald-900"
+              className="col-start-2 row-start-1 justify-self-end bg-[#1d5e4d] text-white hover:bg-[#164b3d] sm:row-start-2"
               onClick={() => setNewRun(true)}
             >
               <Plus aria-hidden="true" /> Новый прогон
@@ -127,20 +133,25 @@ export function EvalPage() {
           ) : (
             auth.data &&
             !auth.data.authed && (
-              <Button asChild variant="outline">
+              <Button
+                asChild
+                size="sm"
+                variant="ghost"
+                className="col-start-2 row-start-1 justify-self-end px-2 text-emerald-900 sm:row-start-2"
+              >
                 <Link to="/settings">Войти для запуска</Link>
               </Button>
             )
           )}
         </header>
-        <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border bg-white p-2.5">
-          <div className="flex min-w-0 flex-wrap items-center gap-2">
-            <label htmlFor="eval-report" className="pl-1 text-sm font-medium">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex min-w-0 flex-wrap items-center gap-2.5">
+            <label htmlFor="eval-report" className="sr-only text-sm font-medium sm:not-sr-only">
               Отчёт
             </label>
             <select
               id="eval-report"
-              className="h-9 max-w-full rounded-md border bg-background px-2.5 text-sm focus-visible:outline-2 focus-visible:outline-ring"
+              className="h-9 min-w-0 max-w-[min(53vw,30rem)] rounded-lg border border-[#dce5dc] bg-white px-2.5 text-sm focus-visible:outline-2 focus-visible:outline-ring sm:max-w-[min(65vw,30rem)]"
               value={
                 savedId == null
                   ? requested === "baseline" || requested === "demo"
@@ -151,9 +162,9 @@ export function EvalPage() {
               onChange={(e) => selectRun(e.target.value)}
             >
               <optgroup label="Контрольные прогоны">
-                <option value="current">После исправлений</option>
-                <option value="baseline">Первый прогон</option>
-                {requested === "demo" && <option value="demo">Демо-прогон</option>}
+                <option value="current">{reports.current.label}</option>
+                <option value="baseline">{reports.baseline.label}</option>
+                {requested === "demo" && <option value="demo">{reports.demo.label}</option>}
               </optgroup>
               {admin && latest.length > 0 && (
                 <optgroup label="Мои прогоны">
@@ -177,14 +188,19 @@ export function EvalPage() {
           </div>
           {report &&
             (savedId == null ? (
-              <Button asChild size="sm" variant="outline">
+              <Button asChild size="sm" variant="ghost" className="px-2 text-emerald-900">
                 <a href={`${published.root}/report.md`} download={`eval-${requested}.md`}>
                   <ArrowDownToLine aria-hidden="true" /> Скачать отчёт
                 </a>
               </Button>
             ) : (
               progress && (
-                <Button size="sm" variant="outline" onClick={() => downloadRun(progress)}>
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  className="px-2 text-emerald-900"
+                  onClick={() => downloadRun(progress)}
+                >
                   <ArrowDownToLine aria-hidden="true" /> Скачать JSON
                 </Button>
               )
@@ -195,7 +211,7 @@ export function EvalPage() {
             История прогонов недоступна. {history.error.message}
           </p>
         )}
-        {progress && summary && (
+        {progress && summary && progress.status !== "completed" && (
           <section
             aria-label="Состояние прогона"
             className="flex flex-wrap items-center gap-3 rounded-xl border bg-white p-3"
@@ -236,6 +252,7 @@ export function EvalPage() {
             report={report}
             caseId={params.get("case")}
             attempt={attempt}
+            view={view}
             onSelect={selectCase}
             canDownloadDataset={admin && savedId != null}
           />
